@@ -47,7 +47,9 @@ Run the app itself locally, for poking at in a browser (this is not a test). Lik
 ```
 mkdir -p stl-topics/data
 cd stl-topics/app
-DATA_DIR=../data python main.py
+DATA_DIR=../data python -m migrator          # apply migrations first
+DATA_DIR=../data flask --app web run --debug --port 8000   # dev server
+DATA_DIR=../data python -m scraper        # and: python -m notifier
 ```
 
 Schema changes are new files in `stl-topics/app/migrations/`, applied by [yoyo-migrations](https://ollycope.com/software/yoyo/). Name them `0002_whatever.sql` and start each with `-- depends: 0001_topics` (the previous file's name without `.sql`). Never edit one that has been deployed: yoyo identifies a migration by its filename, so it will not notice or re-apply an edit.

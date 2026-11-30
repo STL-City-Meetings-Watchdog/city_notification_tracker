@@ -14,9 +14,10 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 
-"""SQLite connection setup, and schema migrations via yoyo-migrations.
+"""SQLite connection setup, and read-only schema checks.
 
-Migrations are the files in ``migrations/`` (see https://ollycope.com/software/yoyo/).
+Applying migrations is the ``migrator`` process's job, not this module's. Migrations
+are the files in ``migrations/`` (see https://ollycope.com/software/yoyo/).
 yoyo orders them by their ``-- depends:`` comments, falling back to filename
 order, and records what it has applied in its own ``_yoyo_*`` tables. Name them
 ``NNNN_description.sql`` and give each one after the first a
@@ -32,9 +33,9 @@ import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
 
-from yoyo import get_backend, read_migrations
+from yoyo import read_migrations
 
-MIGRATIONS_DIR = Path(__file__).parent / 'migrations'
+MIGRATIONS_DIR = Path(__file__).resolve().parent.parent / 'migrations'
 
 
 def connect(path):
@@ -61,23 +62,6 @@ def transaction(conn):
     conn.execute('COMMIT')
 
 
-def migrate(path, directory=MIGRATIONS_DIR):
-    """Apply any migrations the database file at ``path`` has not seen.
-
-    Safe to call on every start and from several processes at once: yoyo holds
-    a lock row (``yoyo_lock``) while it works and waits up to 10 seconds for it.
-    ``path`` must be a real file; yoyo opens its own connection, so an in-memory
-    database would not be shared with ours.
-    """
-    # sqlite:/// + an absolute path (which begins with a slash) = four slashes.
-    with get_backend(f'sqlite:///{Path(path).resolve()}') as backend:
-        migrations = read_migrations(str(directory))
-        with backend.lock():
-            # Work out what to apply *inside* the lock, so a process that
-            # waited sees the winner's work and has nothing left to do.
-            backend.apply_migrations(backend.to_apply(migrations))
-
-
 def applied_migrations(conn):
     """Ids of the migrations applied so far, oldest first (read-only)."""
     try:
@@ -87,3 +71,23 @@ def applied_migrations(conn):
     except sqlite3.OperationalError:  # yoyo's table does not exist yet
         return []
     return [r[0] for r in rows]
+
+
+def require_current_schema(path, directory=MIGRATIONS_DIR):
+    """Raise RuntimeError unless every migration file has been applied.
+
+    Workers (web, scraper, notifier) call this at startup instead of migrating
+    themselves: ``python -m migrator`` is the one place that changes the
+    schema, and it runs to completion before any worker starts.
+    """
+    conn = connect(path)
+    try:
+        applied = set(applied_migrations(conn))
+    finally:
+        conn.close()
+    wanted = {m.id for m in read_migrations(str(directory))}
+    missing = sorted(wanted - applied)
+    if missing:
+        raise RuntimeError(
+            f'database {str(path)!r} is missing migrations {missing}; '
+            'run "python -m migrator" first')

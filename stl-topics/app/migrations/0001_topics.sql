@@ -7,7 +7,7 @@
 --   topic_links       typed, directed edges between topics
 --   external_ids      how each source system identifies a topic
 --
--- Applied by yoyo (see db.migrate), which wraps each migration file in its own
+-- Applied by yoyo (see migrator.migrate), which wraps each migration file in its own
 -- transaction: do not BEGIN/COMMIT here. Migrations are forward-only.
 --
 -- SQLite cannot declare "exactly one extension row, and of the right kind", so

@@ -3,7 +3,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import db
+import migrator
+from shared import db
 
 MIGRATIONS_DIR = db.MIGRATIONS_DIR
 
@@ -14,7 +15,7 @@ class DBTestCase(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         path = Path(tmp.name) / "test.db"
-        db.migrate(path)
+        migrator.migrate(path)
         conn = db.connect(path)
         self.addCleanup(conn.close)  # runs before tmp.cleanup
         return conn
@@ -71,7 +72,7 @@ class Migrations(DBTestCase):
         self.assertEqual(len(ids), n)
         # Same file, second run: nothing to do, nothing breaks.
         path = conn.execute("PRAGMA database_list").fetchone()["file"]
-        db.migrate(path)
+        migrator.migrate(path)
         self.assertEqual(db.applied_migrations(conn), ids)
 
     def test_applied_migrations_before_any_migration_is_empty(self):
@@ -87,7 +88,7 @@ class Migrations(DBTestCase):
             )
             path = Path(d) / "x.db"
             with self.assertRaises(sqlite3.Error):
-                db.migrate(path, directory=d)
+                migrator.migrate(path, directory=d)
             conn = db.connect(path)
             self.assertEqual(db.applied_migrations(conn), ["0001_ok"])
             tables = {

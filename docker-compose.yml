@@ -1,3 +1,14 @@
+# Settings shared by every stl-topics process. Compose ignores top-level "x-"
+# keys; this exists only so the services below can merge it with <<: *stl-topics-base.
+x-stl-topics-base: &stl-topics-base
+  image: stl-topics-${ENVIRONMENT_NICKNAME}
+  build: ./stl-topics/app
+  environment:
+    - BASE_URL=https://stl-topics.${TARGET_DOMAIN}
+    - DATA_DIR=/app/data
+  volumes:
+    - ${PERSISTENCE_DIR}/stl-topics/data:/app/data
+
 services:
   stl-meetings:
     image: stl-meetings-${ENVIRONMENT_NICKNAME}
@@ -47,24 +58,51 @@ services:
       - "traefik.http.routers.stl-permits-${ENVIRONMENT_NICKNAME}.tls.certresolver=letsencrypt"
       - "traefik.http.services.stl-permits-${ENVIRONMENT_NICKNAME}.loadbalancer.server.port=8000"
 
-  stl-topics:
-    image: stl-topics-${ENVIRONMENT_NICKNAME}
-    container_name: stl-topics-${ENVIRONMENT_NICKNAME}
-    build: ./stl-topics/app
+  # stl-topics is one image run as several processes (see stl-topics/app/Dockerfile,
+  # which has no CMD). Migrate runs first and to completion; the rest wait for it.
+  # They all start from x-stl-topics-base at the top of this file.
+  stl-topics-migrator:
+    <<: *stl-topics-base
+    container_name: stl-topics-migrator-${ENVIRONMENT_NICKNAME}
+    restart: "no"
+    command: ["uv", "run", "python", "-m", "migrator"]
+
+  stl-topics-web:
+    <<: *stl-topics-base
+    container_name: stl-topics-web-${ENVIRONMENT_NICKNAME}
     restart: unless-stopped
-    environment:
-      - BASE_URL=https://stl-topics.${TARGET_DOMAIN}
-      - DATA_DIR=/app/data
-    volumes:
-      - ${PERSISTENCE_DIR}/stl-topics/data:/app/data
+    # One worker: SQLite wants a single writer per process, and web is read-mostly.
+    command: ["uv", "run", "gunicorn", "--bind", "0.0.0.0:8000", "--workers", "1", "--timeout", "120", "web:create_app()"]
+    depends_on:
+      stl-topics-migrator:
+        condition: service_completed_successfully
     networks:
       - traefik-proxy
     labels:
       - "traefik.enable=true"
-      - "traefik.http.routers.stl-topics-${ENVIRONMENT_NICKNAME}.rule=Host(`stl-topics.${TARGET_DOMAIN}`)"
-      - "traefik.http.routers.stl-topics-${ENVIRONMENT_NICKNAME}.entrypoints=websecure"
-      - "traefik.http.routers.stl-topics-${ENVIRONMENT_NICKNAME}.tls.certresolver=letsencrypt"
-      - "traefik.http.services.stl-topics-${ENVIRONMENT_NICKNAME}.loadbalancer.server.port=8000"
+      - "traefik.http.routers.stl-topics-web-${ENVIRONMENT_NICKNAME}.rule=Host(`stl-topics.${TARGET_DOMAIN}`)"
+      - "traefik.http.routers.stl-topics-web-${ENVIRONMENT_NICKNAME}.entrypoints=websecure"
+      - "traefik.http.routers.stl-topics-web-${ENVIRONMENT_NICKNAME}.tls.certresolver=letsencrypt"
+      - "traefik.http.services.stl-topics-web-${ENVIRONMENT_NICKNAME}.loadbalancer.server.port=8000"
+
+  stl-topics-scraper:
+    <<: *stl-topics-base
+    container_name: stl-topics-scraper-${ENVIRONMENT_NICKNAME}
+    # Placeholder sleeps 60s then exits; stay down rather than restart in a loop.
+    restart: "no"
+    command: ["uv", "run", "python", "-m", "scraper"]
+    depends_on:
+      stl-topics-migrator:
+        condition: service_completed_successfully
+
+  stl-topics-notifier:
+    <<: *stl-topics-base
+    container_name: stl-topics-notifier-${ENVIRONMENT_NICKNAME}
+    restart: "no"
+    command: ["uv", "run", "python", "-m", "notifier"]
+    depends_on:
+      stl-topics-migrator:
+        condition: service_completed_successfully
 
   mo-permits:
     image: mo-permits-${ENVIRONMENT_NICKNAME}

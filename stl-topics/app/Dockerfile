@@ -4,10 +4,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 RUN curl -LsSf https://astral.sh/uv/install.sh | UV_UNMANAGED_INSTALL="/usr/local/bin" sh
-COPY pyproject.toml uv.lock *.py .
-COPY templates templates
+COPY pyproject.toml uv.lock ./
+COPY shared shared
+COPY migrator migrator
+COPY web web
+COPY scraper scraper
+COPY notifier notifier
 COPY migrations migrations
 RUN uv sync --frozen
 EXPOSE 8000
-# One worker: SQLite wants a single writer, and the scraper will live in-process.
-CMD ["uv", "run", "gunicorn", "--bind", "0.0.0.0:8000", "--workers", "1", "--timeout", "120", "main:app"]
+# No CMD: one image, several processes. docker-compose.yml supplies each service's command.
