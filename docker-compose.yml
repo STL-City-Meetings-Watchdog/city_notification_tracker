@@ -54,6 +54,7 @@ services:
     restart: unless-stopped
     environment:
       - BASE_URL=https://stl-topics.${TARGET_DOMAIN}
+      - DATA_DIR=/app/data
     volumes:
       - ${PERSISTENCE_DIR}/stl-topics/data:/app/data
     networks:

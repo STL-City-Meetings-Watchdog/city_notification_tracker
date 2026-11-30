@@ -24,9 +24,9 @@
         <dl>
             <dt>Base URL</dt><dd>{{ base_url }}</dd>
             <dt>SQLite</dt><dd>{{ sqlite_version }}</dd>
-            <dt>Data dir</dt><dd>{{ data_dir }}
-                ({% if data_dir_exists %}mounted{% else %}missing{% endif %},
-                {% if data_dir_writable %}writable{% else %}not writable{% endif %})</dd>
+            <dt>Database</dt><dd>{{ db_path }}</dd>
+            <dt>Schema</dt><dd>{{ latest_migration }} ({{ migration_count }} applied)</dd>
+            <dt>Topics</dt><dd>{% for label, n in counts %}{{ n }} {{ label }}{% if not loop.last %}, {% endif %}{% endfor %}</dd>
         </dl>
     </div></main>
 </body>

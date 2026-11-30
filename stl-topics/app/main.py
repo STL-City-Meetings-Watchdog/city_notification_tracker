@@ -19,22 +19,46 @@ import sqlite3
 
 from flask import Flask, render_template
 
+import db
+
 app = Flask(__name__)
 
-DATA_DIR = os.environ.get('DATA_DIR', '/app/data')
 BASE_URL = os.environ.get('BASE_URL', 'http://localhost:8000')
+
+# Where topics.db lives. No default on purpose: docker-compose.yml sets it next
+# to the volume mount, and locally you pass it (mkdir -p data; DATA_DIR=./data
+# python main.py). A guessed default plus makedirs would turn a missing volume
+# into a silently empty database inside the container.
+DATA_DIR = os.environ.get('DATA_DIR')
+if not DATA_DIR:
+    raise RuntimeError('DATA_DIR is not set')
+if not os.path.isdir(DATA_DIR):
+    raise RuntimeError(f'DATA_DIR {DATA_DIR!r} is not a directory - is the volume mounted?')
+DB_PATH = os.path.join(DATA_DIR, 'topics.db')
+
+# Migrate at import so a bad schema crashes the container at startup (visible
+# in the deploy) rather than on the first request. yoyo's lock makes this safe
+# if more than one process starts at once.
+db.migrate(DB_PATH)
 
 
 @app.route('/')
 def index():
-    # Hello world. Reports whether the persistence volume is mounted and
-    # writable, without creating a database file (the real schema comes later).
+    conn = db.connect(DB_PATH)
+    try:
+        migrations = db.applied_migrations(conn)
+        counts = {row['kind']: row['n'] for row in conn.execute(
+            'SELECT kind, COUNT(*) AS n FROM topics GROUP BY kind')}
+    finally:
+        conn.close()
     return render_template(
         'index.html',
         base_url=BASE_URL,
-        data_dir=DATA_DIR,
-        data_dir_exists=os.path.isdir(DATA_DIR),
-        data_dir_writable=os.access(DATA_DIR, os.W_OK),
+        db_path=DB_PATH,
+        latest_migration=migrations[-1] if migrations else 'none',
+        migration_count=len(migrations),
+        counts=[(label, counts.get(kind, 0)) for kind, label in
+                (('meeting', 'meetings'), ('bill', 'bills'), ('body', 'bodies'))],
         sqlite_version=sqlite3.sqlite_version,
     )
 

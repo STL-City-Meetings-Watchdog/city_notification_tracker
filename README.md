@@ -33,6 +33,25 @@ I installed `uv` from their installation page, then installed the correct python
     ```
 1. Test it. For each of `stl-meetings`, `stl-permits`, `mo-permits`, and `stl-topics`, `cd` to that directory's `app` subdir, then examine the output of `which python` - it should be something really long like `/home/dm/city_notification_tracker/stl-meetings/app/.venv/bin/python`, and definitely should not be something system-sounding like `/bin/python` or `/usr/bin/python`. 
 
+### `stl-topics` development
+
+Run the automated tests (standard-library `unittest`, no extra dependencies; takes a couple of seconds). Each test builds and deletes its own temporary database, so it never touches real data:
+
+```
+cd stl-topics/app
+python -m unittest        # add -v to see each test's name
+```
+
+Run the app itself locally, for poking at in a browser (this is not a test). Like the other apps, its data lives in `data/` next to `app/` (`stl-topics/data/topics.db`, gitignored):
+
+```
+mkdir -p stl-topics/data
+cd stl-topics/app
+DATA_DIR=../data python main.py
+```
+
+Schema changes are new files in `stl-topics/app/migrations/`, applied by [yoyo-migrations](https://ollycope.com/software/yoyo/). Name them `0002_whatever.sql` and start each with `-- depends: 0001_topics` (the previous file's name without `.sql`). Never edit one that has been deployed: yoyo identifies a migration by its filename, so it will not notice or re-apply an edit.
+
 ### Updating python / uv versions for local dev
 
 Try something along the lines of:
