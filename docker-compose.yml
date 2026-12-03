@@ -6,6 +6,7 @@ x-stl-topics-base: &stl-topics-base
   environment:
     - BASE_URL=https://stl-topics.${TARGET_DOMAIN}
     - DATA_DIR=/app/data
+    - PROXY_BASE=${STL_TOPICS_PROXY_BASE:-}
   volumes:
     - ${PERSISTENCE_DIR}/stl-topics/data:/app/data
 

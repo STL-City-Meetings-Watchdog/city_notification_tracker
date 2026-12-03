@@ -21,14 +21,24 @@ and start the workers only after it succeeds. It exits non-zero if a
 migration fails, which is what keeps the workers from starting.
 """
 
-from migrator import migrate
-from shared import config
+from migrator import bodies, migrate
+from shared import config, db
 
 
 def main():
     path = config.db_path()
     migrate(path)
     print(f'migrated {path}', flush=True)
+
+    # Then bring the governing bodies in line with body_db_seeds.yaml. Loading first
+    # means a typo in that file fails here, before the workers start.
+    wanted = bodies.load()
+    conn = db.connect(path)
+    try:
+        bodies.seed(conn, wanted)
+    finally:
+        conn.close()
+    print(f'seeded {len(wanted)} bodies from {bodies.BODIES_FILE.name}', flush=True)
 
 
 if __name__ == '__main__':

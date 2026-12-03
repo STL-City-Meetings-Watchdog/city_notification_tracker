@@ -1,0 +1,114 @@
+# The governing bodies we track, and how to recognise their meetings.
+#
+# Applied on every `python -m migrator` run (migrator/bodies.py), and read by
+# nothing else: a body whose slug is not in the database is created; one that
+# is has its title, parent and patterns brought into line with this file (the
+# patterns are copied into the body_matchers table, which is where the scraper
+# reads them). Nothing else about a body is touched. A change takes effect when
+# the migrator next runs, i.e. on deploy.
+#
+# This file is the only place bodies come from. If the database holds a body
+# that is not listed here - say a slug was mistyped or renamed - the migrator
+# refuses to change anything and fails the deploy. To retire a body for real,
+# delete it from the database by hand first.
+#
+# Fields
+#   slug               stable token people subscribe to; the key. Never rename
+#                      one - that creates a second body and orphans the first.
+#   title              display name
+#   parent             slug of the body this one is part of (optional)
+#   match              regexes tried against a meeting's TITLE
+#   description_match  regexes tried against its DESCRIPTION (optional; the
+#                      description is boilerplate-heavy, so use sparingly)
+#   exclude            titles matching any of these never match this body
+#
+# All patterns are case-insensitive and are searched for, not anchored. Write
+# them in single quotes so backslashes reach the regex untouched (a literal
+# apostrophe is doubled: '').
+#
+# A meeting can match several bodies. If it matches a body and also one of its
+# ancestors, only the most specific is kept: a Budget committee meeting is held
+# by Budget, which is part of the Board of Aldermen.
+#
+# Written against the 467 distinct titles in the old stl-meetings database
+# (1,491 meetings, 2025-26). Patterns name the body in full, starting at a
+# word boundary (\b), rather than matching a keyword: "health" alone also
+# catches a Department of Health selection committee and a city health
+# insurance committee. "&" and "and" are interchangeable in real titles, and
+# a few have typos, so patterns tolerate both (and stop short of the end of
+# words like "administration" for that reason).
+#
+# Known gaps, left unmatched on purpose: "LRA ... Board Meeting" (about 28
+# meetings; the LRA is not the LCRA) and the Industrial Development Authority.
+# Add a body for them if you want them tracked.
+
+bodies:
+  - slug: aldermen
+    title: Board of Aldermen
+    # "Full Board Meeting" is how CivicClerk names it; the city's iCal says
+    # "Full Board of Aldermen".
+    match: ['\bboard of alder(men|man)\b', '\bfull board\b']
+    # Standing committees say so here rather than in their titles.
+    description_match: ['board\s+of\s+aldermen\s+committee']
+
+  # Standing committees of the Board of Aldermen.
+  - slug: budget
+    title: Budget and Public Employees Committee
+    parent: aldermen
+    match: ['\bbudget\s*(&|and)\s*public employee']
+  - slug: legislation
+    title: Legislation and Rules Committee
+    parent: aldermen
+    match: ['\blegislat(ion|ive)\s*(&|and)\s*rules\b']
+  - slug: personnel
+    title: Personnel and Administration Committee
+    parent: aldermen
+    match: ['\bpersonnel\s*(&|and)\s*admin']
+  - slug: housing
+    title: Housing, Urban Development and Zoning Committee
+    parent: aldermen
+    match: ['\bhousing,?\s+urban\s+development\b']
+  - slug: public_safety
+    title: Public Safety Committee
+    parent: aldermen
+    match: ['\bpublic safety\b']
+  - slug: health
+    title: Health and Human Development Committee
+    parent: aldermen
+    match: ['\bhealth\s*(&|and)\s*human\s+dev']
+  - slug: transport
+    title: Transportation and Commerce Committee
+    parent: aldermen
+    match: ['\btransportation\s*(&|and)\s*commerce\b']
+  - slug: infrastructure
+    title: Public Infrastructure and Utilities Committee
+    parent: aldermen
+    match: ['\bpublic infrastructure\s*(&|and)\s*utilities\b']
+  - slug: redtape
+    title: Special Committee on Reducing Red Tape
+    parent: aldermen
+    match: ['\bred tape\b']
+
+  # Boards and authorities outside the Board of Aldermen.
+  - slug: sldc
+    title: St. Louis Development Corporation
+    match: ['\bsldc\b', '\bst\.? ?louis development corporation\b']
+  - slug: lcra
+    title: Land Clearance for Redevelopment Authority
+    match: ['\blcra\b', '\bland clearance\b']
+  - slug: piea
+    title: Planned Industrial Expansion Authority
+    match: ['\bpiea\b', '\bplanned industrial expansion\b']
+  - slug: tif
+    title: Tax Increment Financing Commission
+    match: ['\btif\b', '\btax increment financing\b']
+  - slug: planning
+    title: Planning Commission
+    match: ['\bplanning commission\b']
+    exclude: ['\blocal emergency planning\b']
+  # Not a body in the city's sense: "zoning" was a subscription keyword in the
+  # old service, and it also catches the Housing, Urban Development and
+  # Zoning committee, so those meetings carry both.
+  - slug: zoning
+    title: Zoning
+    match: ['\bzoning\b', '\bzoup\b']

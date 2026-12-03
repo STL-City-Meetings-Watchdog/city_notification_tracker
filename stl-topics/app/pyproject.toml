@@ -7,5 +7,6 @@ requires-python = ">=3.14"
 dependencies = [
     "flask==3.0.0",
     "gunicorn==21.2.0",
+    "pyyaml==6.0.4",
     "yoyo-migrations==9.0.0",
 ]

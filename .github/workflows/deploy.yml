@@ -35,6 +35,7 @@ jobs:
         STL_PERMITS_SMTP_USER: ${{ secrets.STL_PERMITS_SMTP_USER }}
         STL_PERMITS_SMTP_PASS: ${{ secrets.STL_PERMITS_SMTP_PASS }}
         STL_PERMITS_PROXY_BASE: ${{ secrets.STL_PERMITS_PROXY_BASE }}
+        STL_TOPICS_PROXY_BASE: ${{ secrets.STL_TOPICS_PROXY_BASE }}
         MO_PERMITS_SMTP_USER: ${{ secrets.MO_PERMITS_SMTP_USER }}
         MO_PERMITS_SMTP_PASS: ${{ secrets.MO_PERMITS_SMTP_PASS }}
         TARGET_DOMAIN: ${{ inputs.target_domain }}

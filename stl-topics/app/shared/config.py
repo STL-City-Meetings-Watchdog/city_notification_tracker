@@ -27,6 +27,16 @@ def base_url():
     return os.environ.get('BASE_URL', 'http://localhost:8000')
 
 
+def proxy_base():
+    """Prefix of the Cloudflare Worker proxy, e.g. 'https://host/?url=', or ''.
+
+    stlouis-mo.gov drops connections from our VPS provider's IP range, so
+    fetches for that host go through the Worker (see shared.http). Empty (the
+    default) means fetch directly, which is what dev and tests want.
+    """
+    return os.environ.get('PROXY_BASE', '')
+
+
 def db_path():
     """Where topics.db lives, inside DATA_DIR.
 
