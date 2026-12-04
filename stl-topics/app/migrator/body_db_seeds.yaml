@@ -38,9 +38,11 @@
 # a few have typos, so patterns tolerate both (and stop short of the end of
 # words like "administration" for that reason).
 #
-# Known gaps, left unmatched on purpose: "LRA ... Board Meeting" (about 28
-# meetings; the LRA is not the LCRA) and the Industrial Development Authority.
-# Add a body for them if you want them tracked.
+# Left unmatched on purpose: hearing types (Conditional Use, liquor and
+# restaurant-bar determinations), one-off selection committees and RFP
+# meetings, and task forces. They are kinds of meeting, or ad hoc, rather than
+# standing bodies. A board's own committees and subcommittees roll up into the
+# board (they match its pattern) instead of getting entries of their own.
 
 bodies:
   - slug: aldermen
@@ -106,9 +108,173 @@ bodies:
     title: Planning Commission
     match: ['\bplanning commission\b']
     exclude: ['\blocal emergency planning\b']
-  # Not a body in the city's sense: "zoning" was a subscription keyword in the
-  # old service, and it also catches the Housing, Urban Development and
-  # Zoning committee, so those meetings carry both.
-  - slug: zoning
-    title: Zoning
-    match: ['\bzoning\b', '\bzoup\b']
+  # There is no "zoning" body: the Planning Commission acts as the zoning
+  # commission, appeals go to the Board of Adjustment, and the Housing, Urban
+  # Development and Zoning committee is the aldermanic one.
+
+  # Other standing boards and commissions of the City.
+  - slug: board_public_service
+    title: Board of Public Service
+    match: ['\bboard of public service\b']
+  - slug: board_adjustment
+    title: Board of Adjustment
+    match: ['\bboard of adjustment\b']
+  - slug: board_estimate
+    title: Board of Estimate and Apportionment
+    match: ['\bboard of estimate\b']
+    exclude: ['\bselection committee\b']   # DPS selection committees are ad hoc
+  - slug: board_building_appeals
+    title: Board of Building Appeals
+    match: ['\bboard of building appeals\b']
+  - slug: civil_service
+    title: Civil Service Commission
+    match: ['\bcivil service commission\b']
+  - slug: lra
+    title: Land Reutilization Authority
+    match: ['\blra\b', '\bland reutilization\b']
+  - slug: port_authority
+    title: St. Louis Port Authority
+    match: ['\bport authority\b']
+  - slug: ida
+    title: Industrial Development Authority
+    match: ['\bindustrial development authority\b']
+  - slug: civilian_oversight
+    title: Civilian Oversight Board
+    match: ['\bcivilian oversight board\b']
+  - slug: prc
+    title: Program Review Committee
+    match: ['\bprogram review committee\b', '\(prc\)']
+  - slug: building_energy
+    title: Building Energy Improvement Board
+    match: ['\bbuilding energy improvement board\b']
+  - slug: local_development
+    title: St. Louis Local Development Company
+    match: ['\blocal development\b']
+  - slug: enhanced_enterprise_zone
+    title: Enhanced Enterprise Zone Commission
+    match: ['\benhanced enterprise zone commission\b']
+  - slug: detention_oversight
+    title: Detention Facilities Oversight Board
+    match: ['\bdetention facilities oversight board\b']
+  - slug: ers
+    title: Employees' Retirement System
+    match: ['\bemployees?''? retirement system\b']
+  - slug: lepc
+    title: Local Emergency Planning Commission
+    match: ['\blocal emergency planning commission\b']
+  - slug: election_commissioners
+    title: Board of Election Commissioners
+    match: ['\bboard of election commissioners\b']
+  - slug: equalization
+    title: Board of Equalization
+    match: ['\bboard of equalization\b']
+  - slug: preservation_board
+    title: Preservation Board
+    match: ['\bpreservation board\b']
+  - slug: soldiers_memorial
+    title: Soldiers Memorial Commission
+    match: ['\bsoldiers memorial commission\b']
+  - slug: airport_commission
+    title: Airport Commission
+    match: ['\bairport commission\b']
+  - slug: affordable_housing
+    title: Affordable Housing Commission
+    match: ['\baffordable housing commission\b']
+  - slug: clean_energy
+    title: Clean Energy Development Board
+    match: ['\bclean energy development board\b']
+  - slug: mechanical_board
+    title: Mechanical Board
+    match: ['\bmechanical board\b']
+  - slug: health_hospitals
+    title: Board of Health and Hospitals
+    match: ['\bboard of health and hospitals\b']
+  - slug: capital_committee
+    title: Capital Committee
+    match: ['\bcapital committee\b']
+  # The city's title is often just "Citizens' Advisory Committee Meeting", and
+  # only some descriptions say "for Capital Expenditures". Every one seen so
+  # far (Feb-Mar 2026, one Zoom room) is the capital one, so the bare title is
+  # taken to mean it. If the city starts a second citizens' committee, narrow
+  # this.
+  - slug: capital_citizens_advisory
+    title: Citizens' Advisory Committee for Capital Expenditures
+    parent: capital_committee
+    match: ['\bcitizens''? advisory committee\b']
+
+  # Advisory bodies to the city. Some may be short-lived.
+  - slug: tornado_recovery_advisory
+    title: Tornado Recovery Advisory Committee
+    match: ['\btornado recovery advisory committee\b']
+  - slug: complete_streets_advisory
+    title: Complete Streets Advisory Committee
+    match: ['\bcomplete streets advisory committee\b']
+  - slug: lgbtqia_advisory
+    title: LGBTQIA+ Advisory Board
+    match: ['\blgbtqia\+? advisory board\b']
+  - slug: prop_ns_advisory
+    title: Prop NS Stabilization Advisory Committee
+    match: ['\bprop ns stabilization advisory committee\b']
+
+  # Agencies outside city government that post their meetings to the city's
+  # calendar.
+  - slug: holly_hills_sbd
+    title: Holly Hills Special Business District
+    match: ['\bholly hills\b']
+  - slug: ssbd
+    title: Soulard Special Business District
+    match: ['\bssbd\b', '\bsoulard special business district\b']
+  - slug: soulard_cid
+    title: Soulard Community Improvement District
+    match: ['\bsoulard cid\b', '\bsoulard community improvement district\b']
+  - slug: gardenside_sbd
+    title: Gardenside Subdivision Special Business District
+    match: ['\bgardenside\b']
+  - slug: forest_park_advisory
+    title: Forest Park Advisory Board
+    match: ['\bforest park advisory board\b']
+  - slug: carondelet_park_advisory
+    title: Carondelet Park Advisory Board
+    match: ['\bcarondelet park\b']
+  - slug: tower_grove_park
+    title: Tower Grove Park Board of Commissioners
+    match: ['\btower grove park\b']
+  - slug: mhb
+    title: Saint Louis Mental Health Board
+    match: ['\bmhb\b', '\bmental health board\b']
+  - slug: slwdb
+    title: St. Louis Workforce Development Board
+    match: ['\bslwdb\b', '\bworkforce development board\b']
+  - slug: great_rivers_greenway
+    title: Great Rivers Greenway
+    match: ['\bgreat rivers greenway\b']
+  - slug: senior_fund
+    title: Senior Fund of St. Louis City
+    match: ['\bsenior fund\b']
+  - slug: slaaa
+    title: St. Louis Area Agency on Aging
+    match: ['\bslaaa\b', '\barea agency on aging\b']
+  - slug: mhm_subdistrict
+    title: Missouri History Museum Subdistrict
+    match: ['\bmhm subdistrict\b']
+  - slug: grove_cid
+    title: Grove Community Improvement District
+    match: ['\bgrove cid\b']
+  - slug: dtcid
+    title: Downtown Community Improvement District
+    match: ['\bdtcid\b']
+  - slug: loughborough_commons_cid
+    title: Loughborough Commons Community Improvement District
+    match: ['\bloughborough commons cid\b']
+  - slug: laclede_4101_cid
+    title: 4101 Laclede Community Improvement District
+    match: ['\b4101 laclede cid\b']
+  - slug: euclid_south_cid
+    title: Euclid South Community Improvement District
+    match: ['\beuclid s(outh)? cid\b']
+  - slug: cwe_southeast_sbd
+    title: Central West End Southeast Special Business District
+    match: ['\bcentral west end southeast sbd\b']
+  - slug: st_louis_hills_sbd
+    title: St. Louis Hills Special Business District
+    match: ['\b(stl|st\.?\s+louis|saint\s+louis)\s+hills\s+sbd\b']

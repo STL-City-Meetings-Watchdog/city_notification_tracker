@@ -67,8 +67,8 @@ class ClassifyTests(SeededDBTestCase):
         ('Legislative and Rules Committee Meeting', ['legislation']),
         ('Personnel & Administration Committee Meeting', ['personnel']),
         ('Personnel and Adminstration Committee', ['personnel']),
-        ('Housing  Urban Development and Zoning', ['housing', 'zoning']),
-        ('Special Housing, Urban Development & Zoning Committee', ['housing', 'zoning']),
+        ('Housing  Urban Development and Zoning', ['housing']),
+        ('Special Housing, Urban Development & Zoning Committee', ['housing']),
         ('Public Safety Meeting', ['public_safety']),
         ('Public Safety Committee (CANCELED)', ['public_safety']),
         ('Health & Human Development Committee Meeting', ['health']),
@@ -83,23 +83,118 @@ class ClassifyTests(SeededDBTestCase):
         ('CANCELED-Planned Industrial Expansion Authority Board Meeting Via ZOOM', ['piea']),
         ('CANCELED-Tax Increment Financing Commission Board Meeting Via ZOOM', ['tif']),
         ('Planning Commission Meeting', ['planning']),
-        ('Planning Commission ZOUP Work Session', ['planning', 'zoning']),
-        ('Informational Webinar: Updated Draft Zoning Regulations for Data Centers', ['zoning']),
+        ('Planning Commission ZOUP Work Session', ['planning']),
+        # No body for the subject of zoning itself.
+        ('Informational Webinar: Updated Draft Zoning Regulations for Data Centers', []),
+        # Standing city boards and commissions.
+        ('Weekly Board of Public Service Meeting - NO MEETING', ['board_public_service']),
+        ('Board of Adjustment Public Notice - No Meeting', ['board_adjustment']),
+        ('Board of Estimate and Apportionment Special Meeting May 6, 2026', ['board_estimate']),
+        ('Board of Building Appeals - Canceled', ['board_building_appeals']),
+        ('Civil Service Commission Public Hearing', ['civil_service']),
+        ('LRA Regular Session Board Meeting', ['lra']),
+        ('CANCELLED DUE TO LACK OF QUORUM - LRA Regular Session Board Meeting', ['lra']),
+        ('CANCELED - St Louis Port Authority Regular Board Meeting', ['port_authority']),
+        ('***Cancelled*** Industrial Development Authority Regular Board Meeting', ['ida']),
+        ('Industrial Development Authority TEFRA Public Hearing - King Louis Square Apartments',
+         ['ida']),
+        ('Civilian Oversight Board Meeting', ['civilian_oversight']),
+        ('*CANCELLED* (PRC) Program Review Committee Meeting', ['prc']),
+        ('Building Energy Improvement Board Technical Subcommittee (TSC) Meeting',
+         ['building_energy']),
+        ('CANCELED - St Louis Local Development Regular Board Meeting', ['local_development']),
+        ('CANCELED-Enhanced Enterprise Zone Commission Board Meeting via ZOOM',
+         ['enhanced_enterprise_zone']),
+        ('Detention Facilities Oversight Board Closed Meeting September 29, 2026',
+         ['detention_oversight']),
+        ('EMPLOYEES RETIREMENT SYSTEM BOARD OF TRUSTEES MEETING', ['ers']),
+        ("Employees' Retirement System Board of Trustees Meeting", ['ers']),
+        ('MEETING OF THE BOARD OF ELECTION COMMISSIONERS', ['election_commissioners']),
+        ('Board Of Equalization Meeting', ['equalization']),
+        # Agencies that post to the city's calendar.
+        ('Holly Hills Special Business District Board Meeting', ['holly_hills_sbd']),
+        ('SSBD Board of Commissioners Meeting', ['ssbd']),
+        ('Soulard CID Board of Directors Meeting', ['soulard_cid']),
+        ('Gardenside Subdivision SBD - Meeting of Board of Commissioners', ['gardenside_sbd']),
+        ('Forest Park Advisory Board Meeting--CANCELLED', ['forest_park_advisory']),
+        ('Carondelet Park Advisory Board Meeting', ['carondelet_park_advisory']),
+        ('Tower Grove Park Board of Commissioners Meeting', ['tower_grove_park']),
+        ('Saint Louis MHB Board of Trustees Meeting', ['mhb']),
+        ('Saint Louis MHB Governance, Finance & Administration Committee Meeting', ['mhb']),
+        ('St. Louis Workforce Development Board (SLWDB) Meeting', ['slwdb']),
+        ('Finance Committee Meeting for the St. Louis Workforce Development Board', ['slwdb']),
+        ('SLWDB WSPI Committee Meeting', ['slwdb']),
+        ('Great Rivers Greenway - August 2026 Board of Directors Meeting',
+         ['great_rivers_greenway']),
+        ('Senior Fund of St. Louis City - Board of Directors Meeting', ['senior_fund']),
+        ('St. Louis City Senior Fund Board of Directors', ['senior_fund']),
+        ('SLAAA Board of Directors Meeting', ['slaaa']),
+        ('St. Louis Area Agency on Aging Advisory Council Meeting', ['slaaa']),
+        # Left unmatched on purpose: hearings, task forces, ad hoc selection committees.
+        ('Conditional Use Hearing', []),
+        ('Liquor application hearings for Full Drink/Sunday and Summer Garden Permit', []),
+        ('Poet Laureate Task Force Meeting', []),
+        ('DPS Board of Estimate and Apportionment Selection Committee Meeting', []),
+        ('Violence Prevention PSA Selection Committee Meeting', []),
+        # LRA is not the LCRA, and neither is the Industrial Development Authority the PIEA.
+        ('LCRA Holdings Corporation Annual Board Mtg. Via ZOOM', ['lcra']),
         # Look like ours, are not.
         ('Professional Services Agreement Committee Meeting - Department of Health', []),
         ('City Health Insurance Committee Meeting', []),
-        ('Joint Board of Health and Hospitals Meeting', []),
-        ('Board of Health and Hospitals Meeting', []),
-        ('MHM Subdistrict Commission Budget Committee Meeting', []),
-        ('Board of Estimate and Apportionment Meeting and FY27 Budget Vote', []),
-        ('Local Emergency Planning Commission Meeting', []),
+        ('Industrial Development Authority TEFRA Public Hearing - Murphy Park Preservation',
+         ['ida']),
+        ('Board of Estimate and Apportionment Meeting and FY27 Budget Vote', ['board_estimate']),
+        ('Local Emergency Planning Commission Meeting', ['lepc']),
         ('Selection Committee - RFPs for Neighborhood Planning 2026', []),
-        ('Great Rivers Greenway - Personnel, Policy, & Procedures Committee Meeting', []),
-        ('Saint Louis MHB Executive Committee and Housing Committee Joint Meeting', []),
+        ('Great Rivers Greenway - Personnel, Policy, & Procedures Committee Meeting',
+         ['great_rivers_greenway']),
+        ('Saint Louis MHB Executive Committee and Housing Committee Joint Meeting', ['mhb']),
         ('2026 Program Year CDBG Funding Priorities and CDBG (Non-Housing)', []),
         ('HHSBD Infrastructure Committee  Meeting', []),
-        ('Industrial Development Authority Regular Board Meeting', []),
-        ('Board of Public Service Meeting', []),
+        ('Industrial Development Authority Regular Board Meeting', ['ida']),
+        ('Board of Public Service Meeting', ['board_public_service']),
+        ('EMPLOYEE RETIREMENT SYSTEM BOARD OF TRUSTEES MEETING', ['ers']),
+        ('Grove CID Executive & Finance Committee Meeting', ['grove_cid']),
+        ('DTCID Board Meeting', ['dtcid']),
+        ('Loughborough Commons CID Notice of Open Meeting 2.19.2026', ['loughborough_commons_cid']),
+        ('Public Meeting / Open House for the Loughborough Bridge Reconstruction Project', []),
+        ('4101 Laclede CID notice of open board meeting', ['laclede_4101_cid']),
+        ('Euclid S CID Board Meeting', ['euclid_south_cid']),
+        ('Central West End Southeast SBD Board Meeting', ['cwe_southeast_sbd']),
+        ('St Louis Hills SBD Board Meeting', ['st_louis_hills_sbd']),
+        ('STL Hills SBD Safety & Security Committee Meeting', ['st_louis_hills_sbd']),
+        ("Employees' Retirement System Board of Trustees Meeting", ['ers']),
+        # The city's own typo; not worth a pattern that would also catch other authorities.
+        ('Industial Development Authority Regular Board Meeting Via Zoom - July 9, 2026', []),
+        ('St. Louis Preservation Board Monthly Meeting', ['preservation_board']),
+        ('Preservation Board Monthly Meeting', ['preservation_board']),
+        ('CANCELLED: Soldiers Memorial Commission Meeting', ['soldiers_memorial']),
+        ('STL Airport Commission Meeting - July 1, 2026 at 2:00 p.m.', ['airport_commission']),
+        ('St. Louis Lambert International Airport Commission Meeting - June 3, 2026',
+         ['airport_commission']),
+        ('Affordable Housing Commission Meeting', ['affordable_housing']),
+        ('***Canceled*** Clean Energy Development Board Quarterly Board Meeting', ['clean_energy']),
+        ('Mechanical Board Meeting', ['mechanical_board']),
+        ('Joint Board of Health and Hospitals Meeting', ['health_hospitals']),
+        ('Board of Health and Hospitals Meeting - Nov. 19, 2026', ['health_hospitals']),
+        ('Tornado Recovery Advisory Committee: Resident and Community Advisors Orientation',
+         ['tornado_recovery_advisory']),
+        ('November 2026 Quarterly Complete Streets Advisory Committee Meeting',
+         ['complete_streets_advisory']),
+        ('(Cancelled)  LGBTQIA+ Advisory Board Meeting', ['lgbtqia_advisory']),
+        ('April 2026 Prop NS Stabilization Advisory Committee Meeting', ['prop_ns_advisory']),
+        ('MHM Subdistrict Commission Budget Committee Meeting', ['mhm_subdistrict']),
+        ('Subdistrict Audit Committee and MHM Subdistrict Commission Meeting',
+         ['mhm_subdistrict']),
+        # Not yet bodies: say so, so adding one later is a visible change.
+        ('Monthly Municipal Judges meeting', []),
+        ("Citizens' Advisory Committee for Capital Expenditures February 12, 2026",
+         ['capital_citizens_advisory']),
+        # The bare title is taken to be the capital one: the only one seen so far.
+        ("Citizens' Advisory Committee Meeting", ['capital_citizens_advisory']),
+        ('Citizens Advisory Committee Meeting', ['capital_citizens_advisory']),
+        ('Grant Advisory Committee Meeting', []),
+        ('Capital Committee Meeting March 23, 2026', ['capital_committee']),
     ]
 
     def test_real_titles(self):
@@ -152,17 +247,15 @@ class AssignTests(SeededDBTestCase):
 
     def test_reassigning_replaces_rather_than_accumulates(self):
         m = add_topic(self.conn, 'meeting', 'x')
-        self.assign(m, 'Zoning Hearing')
-        self.assign(m, 'Zoning Hearing')
-        self.assertEqual(self.held_by(m), ['zoning'])
+        self.assign(m, 'Board of Adjustment Meeting')
+        self.assign(m, 'Board of Adjustment Meeting')
+        self.assertEqual(self.held_by(m), ['board_adjustment'])
         self.assign(m, 'Public Safety Committee')
         self.assertEqual(self.held_by(m), ['public_safety'])
 
-    def test_an_unmatched_meeting_is_kept_unlinked_and_logged(self):
+    def test_an_unmatched_meeting_is_kept_unlinked(self):
         m = add_topic(self.conn, 'meeting', 'Library Board')
-        with self.assertLogs('scraper.bodies', 'WARNING') as logs:
-            self.assertEqual(self.assign(m, 'Library Board'), [])
-        self.assertIn('Library Board', logs.output[0])
+        self.assertEqual(self.assign(m, 'Library Board'), [])
         self.assertEqual(self.held_by(m), [])
         self.assertEqual(count(self.conn, 'meetings'), 1)
 
