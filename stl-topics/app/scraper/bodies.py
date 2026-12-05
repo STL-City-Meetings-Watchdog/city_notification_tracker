@@ -21,7 +21,8 @@ always empty, so the body has to be inferred from the meeting's text. The
 rules live in the ``body_matchers`` table (put there by the migrator from
 ``body_db_seeds.yaml``); this module never reads that file.
 
-Meetings that match no body are kept, with no ``held_by`` link, and logged.
+Meetings that match no body are kept, with no ``held_by`` link. Most of the
+city's boards are not ones we track, so this is normal, not an error.
 """
 
 import logging
@@ -99,13 +100,14 @@ def assign_bodies(conn: sqlite3.Connection, matchers: Sequence[Matcher], meeting
 
     Replaces any links the meeting already has, so a re-scrape that changes the
     title moves it. An empty result means nothing matched: the meeting keeps no
-    link and a warning is logged - that log line is how a new body gets noticed.
+    link. That is the normal case for most of the city's boards, so it is not
+    logged above debug; the caller decides what is worth saying.
 
     Does not open a transaction; call it inside the one that saves the meeting.
     """
     slugs = classify(matchers, title, description)
     if not slugs:
-        log.warning('no body matches meeting %s: %r', meeting_id, title)
+        log.debug('no body matches meeting %s: %r', meeting_id, title)
     ids = {m.slug: m.id for m in matchers}
     conn.execute("DELETE FROM topic_links WHERE role = 'held_by' AND from_id = ?", (meeting_id,))
     for s in slugs:

@@ -37,6 +37,14 @@ def proxy_base():
     return os.environ.get('PROXY_BASE', '')
 
 
+def scrape_interval_hours():
+    """Hours between scraper runs; SCRAPE_INTERVAL_HOURS, default 12."""
+    hours = float(os.environ.get('SCRAPE_INTERVAL_HOURS') or 12)
+    if hours <= 0:
+        raise RuntimeError(f'SCRAPE_INTERVAL_HOURS must be positive, got {hours}')
+    return hours
+
+
 def db_path():
     """Where topics.db lives, inside DATA_DIR.
 

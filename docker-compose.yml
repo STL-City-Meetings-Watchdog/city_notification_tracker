@@ -89,8 +89,8 @@ services:
   stl-topics-scraper:
     <<: *stl-topics-base
     container_name: stl-topics-scraper-${ENVIRONMENT_NICKNAME}
-    # Placeholder sleeps 60s then exits; stay down rather than restart in a loop.
-    restart: "no"
+    # Long-running: scrapes every SCRAPE_INTERVAL_HOURS (default 12), sleeping between.
+    restart: unless-stopped
     command: ["uv", "run", "python", "-m", "scraper"]
     depends_on:
       stl-topics-migrator:
