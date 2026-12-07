@@ -1,3 +1,4 @@
+import json
 import unittest
 from unittest import mock
 
@@ -124,6 +125,69 @@ class SyncTests(DBTestCase):
                 raise value
             return value
         return meetings.sync(self.conn, self.matchers, fetch=fetch, urls=list(feeds), **kw)
+
+    def changes_since(self, mark):
+        """What history gained after id ``mark``: (event key, table, op, detail), sorted.
+
+        detail is {column: (before, after)} for an update, the body's slug for a
+        link, and None for a new row.
+        """
+        key = dict(self.conn.execute('SELECT topic_id, key FROM external_ids'))
+        slug = dict(self.conn.execute('SELECT id, slug FROM bodies'))
+        changes = []
+        for row in self.conn.execute('SELECT * FROM history WHERE id > ? ORDER BY id', (mark,)):
+            data, detail = json.loads(row['data']), None
+            if row['table_name'] == 'topic_links':
+                detail = slug[data['to_id']]
+            elif row['op'] == 'U':
+                before = json.loads(self.conn.execute(
+                    'SELECT data FROM history WHERE table_name = ? AND row_id = ? AND id < ? '
+                    'ORDER BY id DESC LIMIT 1',
+                    (row['table_name'], row['row_id'], row['id'])).fetchone()['data'])
+                detail = {c: (before[c], v) for c, v in data.items() if before[c] != v}
+            changes.append((key[row['row_id']], row['table_name'], row['op'], detail))
+        return sorted(changes, key=lambda change: change[:3])
+
+    def test_a_changed_feed_records_exactly_what_changed(self):
+        unchanged = vevent('1')
+        self.sync({'a': feed(
+            unchanged,
+            vevent('2', summary='Public Safety Committee'),
+            vevent('3', summary='Budget & Public Employees Committee'),
+            vevent('4', summary='Public Safety Committee'),
+            vevent('5'),
+        )})
+        mark = self.conn.execute('SELECT MAX(id) FROM history').fetchone()[0]
+
+        self.sync({'a': feed(
+            unchanged,
+            vevent('2', summary='Public Safety Committee', location='Room 99',  # rescheduled
+                   start='DTSTART;TZID=America/Chicago:20261014T153000',
+                   end='DTEND;TZID=America/Chicago:20261014T170000'),
+            vevent('3', summary='CANCELLED - Budget & Public Employees Committee'),
+            vevent('4', summary='Budget & Public Employees Committee'),  # now another body's
+            # '5' has dropped out of the feed
+            vevent('6', summary='Library Board'),  # new, and no body claims it
+        )})
+
+        self.assertEqual(self.changes_since(mark), [
+            ('2', 'meetings', 'U', {
+                'starts_at': ('2026-10-07T20:30:00Z', '2026-10-14T20:30:00Z'),
+                'ends_at': ('2026-10-07T22:00:00Z', '2026-10-14T22:00:00Z'),
+                'location': ('Kennedy Room 208', 'Room 99'),
+            }),
+            ('3', 'topics', 'U', {'title': ('Budget & Public Employees Committee',
+                                            'CANCELLED - Budget & Public Employees Committee')}),
+            ('4', 'topic_links', 'D', 'public_safety'),
+            ('4', 'topic_links', 'I', 'budget'),
+            ('4', 'topics', 'U', {'title': ('Public Safety Committee',
+                                            'Budget & Public Employees Committee')}),
+            ('6', 'meetings', 'I', None),
+            ('6', 'topics', 'I', None),
+        ])
+        # Nothing for '1', which did not change, or for '5': a meeting that
+        # disappears from the feed is not noticed. It stays as it was.
+        self.assertEqual(count(self.conn, 'meetings'), 6)
 
     def test_a_second_pass_over_an_unchanged_feed_records_nothing(self):
         feeds = {'a': feed(vevent('1'), vevent('2', summary='Library Board'))}
