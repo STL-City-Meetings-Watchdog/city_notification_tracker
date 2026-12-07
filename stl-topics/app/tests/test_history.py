@@ -105,7 +105,7 @@ class RecordingTests(DBTestCase):
 # the table's history triggers, and these tests fail until it has.
 CHANGEABLE = {
     'topics': ['title', 'summary', 'source_url', 'first_seen'],
-    'meetings': ['starts_at', 'ends_at', 'location', 'contact'],
+    'meetings': ['starts_at', 'ends_at', 'location', 'contact', 'missing_since'],
     'bodies': ['slug'],
     'topic_links': ['to_id', 'ordinal'],
 }
@@ -149,7 +149,7 @@ class ColumnCoverageTests(DBTestCase):
             'title': 'Renamed', 'summary': 'A summary', 'source_url': 'https://example.com/x',
             'first_seen': '2020-01-01T00:00:00Z',
             'starts_at': '2026-11-01T18:30:00Z', 'ends_at': '2026-11-01T20:00:00Z',
-            'location': 'Room 99', 'contact': 'b@example.com',
+            'location': 'Room 99', 'contact': 'b@example.com', 'missing_since': '2026-10-01T00:00:00Z',
             'slug': 'budget_two', 'to_id': self.b2, 'ordinal': 7,
         }
         for table, columns in CHANGEABLE.items():

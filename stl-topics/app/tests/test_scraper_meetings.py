@@ -8,9 +8,12 @@ from tests.ical_fixtures import feed, vevent
 from tests.test_history import history
 from tests.test_schema import DBTestCase, count
 
+# "Now" for the sync tests: before the fixtures' meetings, whatever today is.
+NOW = '2026-10-01T00:00:00Z'
+
 
 def event(**kw):
-    return ical.parse_feed(feed(vevent(**kw)))[0]
+    return ical.parse_feed(feed(vevent(**kw))).events[0]
 
 
 class SaveMeetingTests(DBTestCase):
@@ -124,7 +127,14 @@ class SyncTests(DBTestCase):
             if isinstance(value, Exception):
                 raise value
             return value
+        kw.setdefault('now', NOW)
         return meetings.sync(self.conn, self.matchers, fetch=fetch, urls=list(feeds), **kw)
+
+    def missing(self):
+        """{event key: missing_since} for the meetings flagged as missing."""
+        return dict(self.conn.execute(
+            'SELECT e.key, m.missing_since FROM meetings m JOIN external_ids e ON e.topic_id = m.id '
+            'WHERE m.missing_since IS NOT NULL'))
 
     def changes_since(self, mark):
         """What history gained after id ``mark``: (event key, table, op, detail), sorted.
@@ -182,11 +192,11 @@ class SyncTests(DBTestCase):
             ('4', 'topic_links', 'I', 'budget'),
             ('4', 'topics', 'U', {'title': ('Public Safety Committee',
                                             'Budget & Public Employees Committee')}),
+            ('5', 'meetings', 'U', {'missing_since': (None, NOW)}),
             ('6', 'meetings', 'I', None),
             ('6', 'topics', 'I', None),
         ])
-        # Nothing for '1', which did not change, or for '5': a meeting that
-        # disappears from the feed is not noticed. It stays as it was.
+        # Nothing for '1', which did not change. '5' is flagged and kept.
         self.assertEqual(count(self.conn, 'meetings'), 6)
 
     def test_a_second_pass_over_an_unchanged_feed_records_nothing(self):
@@ -195,6 +205,60 @@ class SyncTests(DBTestCase):
         before = count(self.conn, 'history')
         self.sync(feeds)
         self.assertEqual(count(self.conn, 'history'), before)
+
+    def test_a_meeting_that_leaves_the_feeds_is_flagged_once(self):
+        self.sync({'a': feed(vevent('1'), vevent('2'))})
+        with self.assertLogs('scraper.meetings', 'INFO') as logs:
+            result = self.sync({'a': feed(vevent('1'))})
+        self.assertEqual((result.newly_missing, self.missing()), (1, {'2': NOW}))
+        self.assertTrue(any('no longer in any feed' in line for line in logs.output))
+        later = self.sync({'a': feed(vevent('1'))}, now='2026-10-02T00:00:00Z')
+        self.assertEqual((later.newly_missing, self.missing()), (0, {'2': NOW}))
+
+    def test_a_meeting_that_comes_back_is_no_longer_missing(self):
+        both = {'a': feed(vevent('1'), vevent('2'))}
+        self.sync(both)
+        self.sync({'a': feed(vevent('1'))})
+        mark = self.conn.execute('SELECT MAX(id) FROM history').fetchone()[0]
+        self.sync(both)
+        self.assertEqual(self.missing(), {})
+        self.assertEqual(self.changes_since(mark), [('2', 'meetings', 'U', {'missing_since': (NOW, None)})])
+
+    def test_a_past_meeting_leaving_the_feeds_is_not_flagged(self):
+        self.sync({'a': feed(vevent('1'), vevent('2'))})  # both on 7 October
+        result = self.sync({'a': feed(vevent('1'))}, now='2026-12-07T00:00:00Z')
+        self.assertEqual((result.newly_missing, self.missing()), (0, {}))
+
+    def test_a_meeting_still_in_another_feed_is_not_missing(self):
+        self.sync({'a': feed(vevent('1'), vevent('2')), 'b': feed()})
+        self.sync({'a': feed(vevent('1')), 'b': feed(vevent('2'))})
+        self.assertEqual(self.missing(), {})
+
+    def test_nothing_is_flagged_after_a_pass_that_was_not_clean(self):
+        self.sync({'a': feed(vevent('1')), 'b': feed(vevent('2'))})
+        whole = feed(vevent('1'), vevent('3'))
+        broken = {
+            'a feed that cannot be fetched': {'a': feed(vevent('1')), 'b': OSError('timed out')},
+            'a truncated feed': {'a': feed(vevent('1')), 'b': whole[:len(whole) // 2]},
+            'an event that cannot be used': {'a': feed(vevent('1'), vevent('2', summary=None))},
+        }
+        for what, feeds in broken.items():
+            with self.subTest(what), self.assertLogs('scraper', 'WARNING') as logs:
+                result = self.sync(feeds)
+            self.assertEqual((result.newly_missing, self.missing()), (0, {}))
+            self.assertTrue(any('not looking for missing' in line for line in logs.output))
+
+    def test_empty_feeds_are_taken_at_their_word(self):
+        self.sync({'a': feed(vevent('1')), 'b': feed(vevent('2'))})
+        result = self.sync({'a': feed(), 'b': feed()})
+        self.assertEqual((result.newly_missing, self.missing()), (2, {'1': NOW, '2': NOW}))
+
+    def test_nothing_is_flagged_when_a_meeting_could_not_be_saved(self):
+        self.sync({'a': feed(vevent('1'), vevent('2'))})
+        with mock.patch.object(meetings, 'save_meeting', side_effect=RuntimeError('boom')), \
+                self.assertLogs('scraper.meetings', 'WARNING'):
+            self.sync({'a': feed(vevent('1'))})
+        self.assertEqual(self.missing(), {})
 
     def test_counts_new_then_existing_meetings(self):
         feeds = {'a': feed(vevent('1'), vevent('2', summary='Library Board'))}

@@ -20,6 +20,7 @@ import logging
 import sqlite3
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from typing import NamedTuple
 
 from scraper import bodies, ical
@@ -41,7 +42,9 @@ def save_meeting(conn: sqlite3.Connection, matchers: Sequence[bodies.Matcher],
     "Seen before" means an ``external_ids`` row for the city's Event_ID. The
     topic, its meeting row, the id row and the ``held_by`` links are written in
     one transaction, so a failure leaves nothing half-made. Only the fields the
-    feed supplies are touched; anything else on the topic is left alone.
+    feed supplies are touched; anything else on the topic is left alone. Being
+    given an event at all means it is on the calendar, so ``missing_since`` is
+    cleared.
     """
     with db.transaction(conn):
         row = conn.execute('SELECT topic_id FROM external_ids WHERE source = ? AND key = ?',
@@ -66,8 +69,8 @@ def save_meeting(conn: sqlite3.Connection, matchers: Sequence[bodies.Matcher],
             conn.execute('UPDATE topics SET title = ?, source_url = ? WHERE id = ?',
                          (event.title, event.url, topic_id))
             conn.execute(
-                'UPDATE meetings SET starts_at = ?, ends_at = ?, location = ?, contact = ? '
-                'WHERE id = ?',
+                'UPDATE meetings SET starts_at = ?, ends_at = ?, location = ?, contact = ?, '
+                'missing_since = NULL WHERE id = ?',
                 (event.starts_at, event.ends_at, event.location, event.contact, topic_id))
         slugs = bodies.reconcile_held_by(conn, matchers, topic_id, event.title, event.description)
     return Saved(topic_id, created, slugs)
@@ -79,27 +82,60 @@ class Result:
     updated: int = 0
     unmatched: int = 0         # saved, but no body recognised them
     failed_feeds: int = 0
-    failed_events: int = 0
+    failed_events: int = 0     # parsed, but could not be saved
+    skipped_events: int = 0    # in a feed, but could not be parsed
+    newly_missing: int = 0     # future meetings found to have left every feed
+
+
+def mark_missing(conn: sqlite3.Connection, seen: set[str], now: str) -> int:
+    """Set ``missing_since`` on future meetings whose event is not in ``seen``.
+
+    ``seen`` must hold the key of every event in every feed, or meetings that
+    are still there will be flagged. Only meetings starting after ``now`` are
+    considered: the city drops past events from its feeds after a while (about
+    60 days, as observed), so a past meeting's absence means nothing. One
+    already flagged keeps its original time. Returns how many were flagged.
+    """
+    with db.transaction(conn):
+        rows = conn.execute(
+            'SELECT m.id, e.key, t.title FROM meetings m '
+            'JOIN topics t ON t.id = m.id JOIN external_ids e ON e.topic_id = m.id '
+            'WHERE e.source = ? AND m.missing_since IS NULL AND m.starts_at > ?',
+            (ical.SOURCE, now)).fetchall()
+        present = {row['id'] for row in rows if row['key'] in seen}
+        gone = {row['id']: row for row in rows if row['id'] not in present}
+        for row in gone.values():
+            conn.execute('UPDATE meetings SET missing_since = ? WHERE id = ?', (now, row['id']))
+            log.info('meeting no longer in any feed: %r (event %s)', row['title'], row['key'])
+    return len(gone)
 
 
 def sync(conn: sqlite3.Connection, matchers: Sequence[bodies.Matcher],
          fetch: Callable[[str], bytes] = ical.fetch,
-         urls: Sequence[str] | None = None) -> Result:
-    """Read every feed and save every meeting in it.
+         urls: Sequence[str] | None = None,
+         now: str | None = None) -> Result:
+    """Read every feed, save every meeting in it, and flag those that have gone.
 
     A feed that cannot be fetched or parsed, or a meeting that cannot be saved,
     is logged and counted and does not stop the rest. The same meeting can
     appear in more than one feed; it is saved once per run.
+
+    Missing meetings are looked for (see ``mark_missing``) only after a clean
+    pass - every feed read, every event parsed and saved. Otherwise an absence
+    may be our failure, not the city's doing. A feed that is read successfully
+    and holds nothing is taken at its word: its meetings are gone.
+    ``now`` is UTC text, defaulting to the present.
     """
     result = Result()
     seen: set[str] = set()
     for url in urls if urls is not None else ical.feed_urls():
         try:
-            events = ical.parse_feed(fetch(url))
+            events, skipped = ical.parse_feed(fetch(url))
         except Exception:
             log.exception('could not read feed %s', url)
             result.failed_feeds += 1
             continue
+        result.skipped_events += skipped
         log.info('%d events in %s', len(events), url.rsplit('=', 1)[-1])
         for event in events:
             if event.key in seen:
@@ -119,4 +155,11 @@ def sync(conn: sqlite3.Connection, matchers: Sequence[bodies.Matcher],
                 result.unmatched += 1
                 if saved.created:  # most boards are untracked; say so once, when first seen
                     log.info('new meeting with no body: %r', event.title)
+    if result.failed_feeds or result.failed_events or result.skipped_events:
+        log.warning('not looking for missing meetings: the pass was not clean (%d feeds failed, '
+                    '%d events skipped, %d not saved)', result.failed_feeds,
+                    result.skipped_events, result.failed_events)
+    else:
+        result.newly_missing = mark_missing(
+            conn, seen, now or datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'))
     return result

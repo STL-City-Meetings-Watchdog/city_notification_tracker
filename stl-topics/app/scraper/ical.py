@@ -35,6 +35,7 @@ import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
+from typing import NamedTuple
 from zoneinfo import ZoneInfo
 
 from icalendar import Calendar
@@ -70,6 +71,11 @@ class Event:
     contact: str | None        # the organizer, 'Name <address>'
 
 
+class Feed(NamedTuple):
+    events: list[Event]
+    skipped: int               # events present in the feed that we could not use
+
+
 def feed_urls() -> list[str]:
     """The URL of every feed we read."""
     return [FEED_URL.format(urllib.parse.quote(t)) for t in EVENT_TYPES]
@@ -83,18 +89,25 @@ def fetch(url: str, timeout: float = 60) -> bytes:
         return response.read()
 
 
-def parse_feed(data: bytes) -> list[Event]:
-    """Every usable event in one feed. An event that cannot be read is logged and skipped."""
-    events = []
+def parse_feed(data: bytes) -> Feed:
+    """Every usable event in one feed, and how many could not be used.
+
+    An event that cannot be read is logged, counted and skipped. Raises if the
+    data is not a whole calendar (a truncated download, say).
+    """
+    events, skipped = [], 0
     for vevent in Calendar.from_ical(data).walk('VEVENT'):
         try:
             event = parse_event(vevent)
         except Exception:
             log.exception('skipping unreadable event %r', str(vevent.get('uid', '?')))
+            skipped += 1
             continue
-        if event is not None:
+        if event is None:
+            skipped += 1
+        else:
             events.append(event)
-    return events
+    return Feed(events, skipped)
 
 
 def parse_event(vevent: Component) -> Event | None:

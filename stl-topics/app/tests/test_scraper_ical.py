@@ -7,7 +7,7 @@ from tests.ical_fixtures import feed, vevent
 
 
 def parse_one(**kw):
-    events = ical.parse_feed(feed(vevent(**kw)))
+    events = ical.parse_feed(feed(vevent(**kw))).events
     assert len(events) <= 1
     return events[0] if events else None
 
@@ -59,8 +59,18 @@ class ParseTests(unittest.TestCase):
             self.assertIsNone(parse_one(summary=None))
             self.assertIsNone(parse_one(url=False, uid=False))
 
+    def test_unusable_events_are_counted(self):
+        with self.assertLogs('scraper.ical', 'WARNING'):
+            parsed = ical.parse_feed(feed(vevent('1'), vevent('2', summary=None)))
+        self.assertEqual((len(parsed.events), parsed.skipped), (1, 1))
+
+    def test_a_truncated_feed_is_an_error_not_a_short_one(self):
+        data = feed(vevent('1'), vevent('2'))
+        with self.assertRaises(ValueError):
+            ical.parse_feed(data[:len(data) // 2])
+
     def test_an_empty_feed_has_no_events(self):
-        self.assertEqual(ical.parse_feed(feed()), [])
+        self.assertEqual(ical.parse_feed(feed()), ([], 0))
 
     def test_an_unreadable_time_keeps_the_event_without_it_and_says_so(self):
         with self.assertLogs('scraper.ical', 'WARNING') as logs:
@@ -80,8 +90,8 @@ class ParseTests(unittest.TestCase):
         data = feed(vevent(event_id='1'), vevent(event_id='2'), vevent(event_id='3'))
         with mock.patch.object(ical, 'parse_event', flaky), \
                 self.assertLogs('scraper.ical', 'ERROR') as logs:
-            events = ical.parse_feed(data)
-        self.assertEqual([e.key for e in events], ['1', '3'])
+            events, skipped = ical.parse_feed(data)
+        self.assertEqual(([e.key for e in events], skipped), (['1', '3'], 1))
         self.assertIn('STL-2', logs.output[0])
 
 
