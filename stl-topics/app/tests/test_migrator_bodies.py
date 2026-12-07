@@ -71,6 +71,13 @@ class SeedTests(DBTestCase):
         self.assertEqual(count(self.conn, 'bodies'), len(wanted))
         self.assertEqual(self.parent_of('budget'), 'aldermen')
 
+    def test_seeding_the_real_file_again_records_nothing_in_history(self):
+        bodies.seed(self.conn, bodies.load())
+        before = count(self.conn, 'history')
+        self.assertGreater(before, 0)
+        bodies.seed(self.conn, bodies.load())
+        self.assertEqual(count(self.conn, 'history'), before)
+
     def test_matchers_are_stored_by_field(self):
         self.seed("bodies:\n  - slug: a\n    title: A\n    match: ['x', 'y']\n"
                   "    description_match: ['d']\n    exclude: ['e']\n")

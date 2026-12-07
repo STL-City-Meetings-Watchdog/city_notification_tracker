@@ -23,8 +23,12 @@
 -- Adding a subtype later = widen the CHECK on topics.kind (SQLite needs a table
 -- rebuild for that) and add its extension table.
 
+-- AUTOINCREMENT so a topic's id is never handed out again after the topic is
+-- deleted: the history table (0003) identifies a row by (table_name, row_id),
+-- and that has to name one topic for good. The extension tables take their ids
+-- from topics, so they need no counter of their own.
 CREATE TABLE topics (
-    id         INTEGER PRIMARY KEY,
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
     kind       TEXT NOT NULL CHECK (kind IN ('meeting', 'bill', 'body')),
     title      TEXT NOT NULL,
     summary    TEXT,

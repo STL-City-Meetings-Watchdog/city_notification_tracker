@@ -69,7 +69,7 @@ def save_meeting(conn: sqlite3.Connection, matchers: Sequence[bodies.Matcher],
                 'UPDATE meetings SET starts_at = ?, ends_at = ?, location = ?, contact = ? '
                 'WHERE id = ?',
                 (event.starts_at, event.ends_at, event.location, event.contact, topic_id))
-        slugs = bodies.assign_bodies(conn, matchers, topic_id, event.title, event.description)
+        slugs = bodies.reconcile_held_by(conn, matchers, topic_id, event.title, event.description)
     return Saved(topic_id, created, slugs)
 
 

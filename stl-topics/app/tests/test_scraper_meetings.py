@@ -4,6 +4,7 @@ from unittest import mock
 from migrator import bodies as seeder
 from scraper import bodies, ical, meetings
 from tests.ical_fixtures import feed, vevent
+from tests.test_history import history
 from tests.test_schema import DBTestCase, count
 
 
@@ -79,8 +80,30 @@ class SaveMeetingTests(DBTestCase):
             self.conn.execute('SELECT summary FROM topics WHERE id = ?', (saved.topic_id,)).fetchone()[0],
             'written elsewhere')
 
+    def test_a_reschedule_is_recorded_with_the_old_and_the_new_time(self):
+        first = self.save()
+        self.save(start='DTSTART;TZID=America/Chicago:20261014T153000')
+        times = [(op, d['starts_at']) for _, _, op, d in history(self.conn, 'meetings')]
+        self.assertEqual(times, [('I', '2026-10-07T20:30:00Z'), ('U', '2026-10-14T20:30:00Z')])
+        self.assertEqual({row_id for _, row_id, _, _ in history(self.conn, 'meetings')}, {first.topic_id})
+
+    def test_saving_the_same_event_again_records_nothing(self):
+        self.save()
+        before = count(self.conn, 'history')
+        self.save()
+        self.assertEqual(count(self.conn, 'history'), before)
+
+    def test_a_change_of_title_that_moves_the_body_is_recorded_for_both(self):
+        first = self.save(summary='Public Safety Committee')
+        before = count(self.conn, 'history')
+        self.save(summary='Budget & Public Employees Committee')
+        changes = [(t, op) for t, _, op, _ in history(self.conn)[before:]]
+        self.assertEqual(sorted(changes),
+                         [('topic_links', 'D'), ('topic_links', 'I'), ('topics', 'U')])
+        self.assertEqual(self.held_by(first.topic_id), ['budget'])
+
     def test_a_failure_leaves_nothing_half_saved(self):
-        with mock.patch.object(bodies, 'assign_bodies', side_effect=RuntimeError('boom')):
+        with mock.patch.object(bodies, 'reconcile_held_by', side_effect=RuntimeError('boom')):
             with self.assertRaises(RuntimeError):
                 self.save()
         self.assertEqual(count(self.conn, 'meetings'), 0)
@@ -101,6 +124,13 @@ class SyncTests(DBTestCase):
                 raise value
             return value
         return meetings.sync(self.conn, self.matchers, fetch=fetch, urls=list(feeds), **kw)
+
+    def test_a_second_pass_over_an_unchanged_feed_records_nothing(self):
+        feeds = {'a': feed(vevent('1'), vevent('2', summary='Library Board'))}
+        self.sync(feeds)
+        before = count(self.conn, 'history')
+        self.sync(feeds)
+        self.assertEqual(count(self.conn, 'history'), before)
 
     def test_counts_new_then_existing_meetings(self):
         feeds = {'a': feed(vevent('1'), vevent('2', summary='Library Board'))}

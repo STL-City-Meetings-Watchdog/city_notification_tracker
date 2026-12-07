@@ -94,14 +94,19 @@ def classify(matchers: Sequence[Matcher], title: str | None,
     return [s for s in hits if s not in ancestors]
 
 
-def assign_bodies(conn: sqlite3.Connection, matchers: Sequence[Matcher], meeting_id: int,
-                  title: str | None, description: str | None = '') -> list[str]:
-    """Record which bodies held a meeting as ``held_by`` links; returns the slugs.
+def reconcile_held_by(conn: sqlite3.Connection, matchers: Sequence[Matcher], meeting_id: int,
+                      title: str | None, description: str | None = '') -> list[str]:
+    """Make a meeting's ``held_by`` links match its text; returns the slugs.
 
-    Replaces any links the meeting already has, so a re-scrape that changes the
-    title moves it. An empty result means nothing matched: the meeting keeps no
-    link. That is the normal case for most of the city's boards, so it is not
-    logged above debug; the caller decides what is worth saying.
+    Only the difference is written: a link that is already right is left alone,
+    a link to a body that no longer matches is deleted, and a new match is
+    inserted. A re-scrape that changes nothing writes nothing, which matters
+    because changes to ``topic_links`` are recorded in ``history``. A changed
+    title can still move a meeting from one body to another.
+
+    An empty result means nothing matched: the meeting has no link. That is the
+    normal case for most of the city's boards, so it is not logged above debug;
+    the caller decides what is worth saying.
 
     Does not open a transaction; call it inside the one that saves the meeting.
     """
@@ -109,9 +114,14 @@ def assign_bodies(conn: sqlite3.Connection, matchers: Sequence[Matcher], meeting
     if not slugs:
         log.debug('no body matches meeting %s: %r', meeting_id, title)
     ids = {m.slug: m.id for m in matchers}
-    conn.execute("DELETE FROM topic_links WHERE role = 'held_by' AND from_id = ?", (meeting_id,))
-    for s in slugs:
+    wanted = {ids[s] for s in slugs}
+    have = {row[0] for row in conn.execute(
+        "SELECT to_id FROM topic_links WHERE role = 'held_by' AND from_id = ?", (meeting_id,))}
+    for body_id in have - wanted:
+        conn.execute("DELETE FROM topic_links WHERE role = 'held_by' AND from_id = ? AND to_id = ?",
+                     (meeting_id, body_id))
+    for body_id in wanted - have:
         conn.execute(
             "INSERT INTO topic_links (from_id, from_kind, to_id, to_kind, role) "
-            "VALUES (?, 'meeting', ?, 'body', 'held_by')", (meeting_id, ids[s]))
+            "VALUES (?, 'meeting', ?, 'body', 'held_by')", (meeting_id, body_id))
     return slugs

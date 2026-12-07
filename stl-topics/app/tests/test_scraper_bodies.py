@@ -3,6 +3,7 @@ import unittest
 from migrator import bodies as seeder
 from scraper import bodies
 from shared import db
+from tests.test_history import history
 from tests.test_schema import DBTestCase, add_topic, count
 
 
@@ -230,32 +231,49 @@ class ClassifyTests(SeededDBTestCase):
         self.assertEqual(self.classify(None, None), [])
 
 
-class AssignTests(SeededDBTestCase):
+class ReconcileTests(SeededDBTestCase):
     def held_by(self, meeting_id):
         return sorted(r[0] for r in self.conn.execute(
             "SELECT b.slug FROM topic_links l JOIN bodies b ON b.id = l.to_id "
             "WHERE l.role = 'held_by' AND l.from_id = ?", (meeting_id,)))
 
-    def assign(self, meeting_id, title, description=''):
+    def reconcile(self, meeting_id, title, description=''):
         with db.transaction(self.conn):
-            return bodies.assign_bodies(self.conn, self.matchers, meeting_id, title, description)
+            return bodies.reconcile_held_by(self.conn, self.matchers, meeting_id, title, description)
 
     def test_links_a_meeting_to_its_body(self):
         m = add_topic(self.conn, 'meeting', 'Full Board Meeting')
-        self.assertEqual(self.assign(m, 'Full Board Meeting'), ['aldermen'])
+        self.assertEqual(self.reconcile(m, 'Full Board Meeting'), ['aldermen'])
         self.assertEqual(self.held_by(m), ['aldermen'])
 
-    def test_reassigning_replaces_rather_than_accumulates(self):
+    def test_reconciling_replaces_rather_than_accumulates(self):
         m = add_topic(self.conn, 'meeting', 'x')
-        self.assign(m, 'Board of Adjustment Meeting')
-        self.assign(m, 'Board of Adjustment Meeting')
+        self.reconcile(m, 'Board of Adjustment Meeting')
+        self.reconcile(m, 'Board of Adjustment Meeting')
         self.assertEqual(self.held_by(m), ['board_adjustment'])
-        self.assign(m, 'Public Safety Committee')
+        self.reconcile(m, 'Public Safety Committee')
         self.assertEqual(self.held_by(m), ['public_safety'])
+
+    def test_reconciling_again_with_nothing_new_writes_nothing(self):
+        m = add_topic(self.conn, 'meeting', 'x')
+        self.reconcile(m, 'Public Safety Committee')
+        before = count(self.conn, 'history')
+        self.assertEqual(self.reconcile(m, 'Public Safety Committee'), ['public_safety'])
+        self.assertEqual(count(self.conn, 'history'), before)
+
+    def test_only_the_difference_is_written(self):
+        m = add_topic(self.conn, 'meeting', 'x')
+        self.reconcile(m, 'SLDC and TIF Commission Joint Meeting')
+        before = count(self.conn, 'history')
+        self.assertEqual(self.reconcile(m, 'SLDC Board Meeting'), ['sldc'])  # drops tif, keeps sldc
+        tif = next(b.id for b in self.matchers if b.slug == 'tif')
+        written = history(self.conn)[before:]
+        self.assertEqual([(t, row_id, op, d['to_id']) for t, row_id, op, d in written],
+                         [('topic_links', m, 'D', tif)])
 
     def test_an_unmatched_meeting_is_kept_unlinked(self):
         m = add_topic(self.conn, 'meeting', 'Library Board')
-        self.assertEqual(self.assign(m, 'Library Board'), [])
+        self.assertEqual(self.reconcile(m, 'Library Board'), [])
         self.assertEqual(self.held_by(m), [])
         self.assertEqual(count(self.conn, 'meetings'), 1)
 
