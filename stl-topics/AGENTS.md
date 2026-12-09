@@ -27,7 +27,7 @@ of a deployed database that the maintainer wants examined: open it read-only.
 ## Data model
 
 SQLite, class table inheritance: `topics` plus `meetings`, `bodies`, `bills`
-sharing its ids. `topic_links` joins them (`held_by`, `takes_up`, `part_of`).
+sharing its ids. `topic_links` joins them (`held_by`, `hears`, `engrosses`, `part_of`).
 `external_ids` maps a source's key (the city's Event_ID) to a topic.
 Timestamps are UTC text, `YYYY-MM-DDTHH:MM:SSZ`; the city is America/Chicago.
 
@@ -42,6 +42,37 @@ Timestamps are UTC text, `YYYY-MM-DDTHH:MM:SSZ`; the city is America/Chicago.
 - Order history by `id`, not `changed_at`. A key absent from old JSON means NULL.
 - yoyo tracks migrations by name. Editing an applied one silently does nothing
   to existing databases. Once anything is in production, only add new ones.
+
+## Changing a constraint (a CHECK, key or foreign key)
+
+SQLite cannot alter these, so a migration rebuilds the table. Done in this order
+it records nothing in `history` (tried on a populated database: 0 rows added, all
+rows kept, triggers and index back, `PRAGMA foreign_key_check` empty). Example:
+widening `topic_links`' role CHECK.
+
+    CREATE TABLE topic_links_new ( ...the full new definition, new CHECK... );
+    INSERT INTO topic_links_new (from_id, from_kind, to_id, to_kind, role, ordinal)
+    SELECT from_id, from_kind, to_id, to_kind,
+           CASE role WHEN 'takes_up' THEN 'hears' ELSE role END,   -- renames go here
+           ordinal
+    FROM topic_links;
+    DROP TABLE topic_links;                       -- takes its triggers and index with it
+    ALTER TABLE topic_links_new RENAME TO topic_links;
+    CREATE INDEX topic_links_to ON topic_links (to_id, role);
+    -- then the table's three history triggers, copied from the latest migration
+    -- that defines them (0003 for topic_links), ahead of any edit to them
+
+- Name the columns in the INSERT. The copy is quiet only because the new table
+  has no triggers yet, so create them last.
+- Do not `ALTER TABLE x RENAME TO x_old` and build the new table beside it. The
+  triggers follow the old table and die with it; the new one silently records
+  nothing. Nothing in the migration fails; `tests/test_history.py` does.
+- Changing rows after the triggers exist (an UPDATE of `role`, say) records
+  history. Do that only if the change should count as news, and then after the
+  triggers are back; otherwise fold it into the INSERT's SELECT as above.
+- After writing it, run it on a populated copy, not just an empty database:
+  compare `history` row counts before and after, then insert, update and delete a
+  row to see that all three are recorded.
 
 ## Bodies
 

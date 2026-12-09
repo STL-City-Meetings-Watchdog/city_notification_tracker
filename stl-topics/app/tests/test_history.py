@@ -106,12 +106,14 @@ class RecordingTests(DBTestCase):
 CHANGEABLE = {
     'topics': ['title', 'summary', 'source_url', 'first_seen'],
     'meetings': ['starts_at', 'ends_at', 'location', 'contact', 'missing_since'],
+    'bills': ['number', 'session', 'sponsors', 'introduced_on', 'status'],
     'bodies': ['slug'],
     'topic_links': ['to_id', 'ordinal'],
 }
 FIXED = {
     'topics': ['id', 'kind'],
     'meetings': ['id', 'kind'],
+    'bills': ['id', 'kind'],
     'bodies': ['id', 'kind'],
     'topic_links': ['from_id', 'from_kind', 'to_kind', 'role'],
 }
@@ -124,6 +126,8 @@ class ColumnCoverageTests(DBTestCase):
                            ends_at='2026-10-08T20:00:00Z', location='Room 208', contact='a@example.com')
         self.b1 = add_topic(self.conn, 'body', 'Budget', slug='budget')
         self.b2 = add_topic(self.conn, 'body', 'Legislation', slug='legislation')
+        self.bill = add_topic(self.conn, 'bill', 'Speed humps', number='11', session='2026-2027',
+                              sponsors='Jane Doe', introduced_on='2026-05-01', status='Introduced')
         link(self.conn, self.m, 'meeting', self.b1, 'body', 'held_by')
 
     def columns(self, table):
@@ -144,12 +148,15 @@ class ColumnCoverageTests(DBTestCase):
 
     def test_changing_any_column_is_recorded(self):
         where = {'topics': ('id = ?', self.m), 'meetings': ('id = ?', self.m),
+                 'bills': ('id = ?', self.bill),
                  'bodies': ('id = ?', self.b1), 'topic_links': ('from_id = ?', self.m)}
         new_values = {
             'title': 'Renamed', 'summary': 'A summary', 'source_url': 'https://example.com/x',
             'first_seen': '2020-01-01T00:00:00Z',
             'starts_at': '2026-11-01T18:30:00Z', 'ends_at': '2026-11-01T20:00:00Z',
             'location': 'Room 99', 'contact': 'b@example.com', 'missing_since': '2026-10-01T00:00:00Z',
+            'number': '12', 'session': '2027-2028', 'sponsors': 'John Roe',
+            'introduced_on': '2026-06-01', 'status': 'Passed',
             'slug': 'budget_two', 'to_id': self.b2, 'ordinal': 7,
         }
         for table, columns in CHANGEABLE.items():
@@ -161,6 +168,47 @@ class ColumnCoverageTests(DBTestCase):
                                       (new_values[column], key))
                     (t, _, op, data), = history(self.conn)[before:]
                     self.assertEqual((t, op, data[column]), (table, 'U', new_values[column]))
+
+
+# Tables history deliberately does not track, and why. A new table must go here
+# or in CHANGEABLE above; deciding is the point, so there is no default.
+UNTRACKED = {
+    'history': 'it is the record itself',
+    'body_matchers': 'owned by body_db_seeds.yaml, which git already versions',
+    'external_ids': 'a lookup from the source\'s key to a topic, with no state of its own',
+}
+MACHINERY = ('sqlite_', '_yoyo', 'yoyo_')   # SQLite's and the migrator's own tables
+
+
+class TableCoverageTests(DBTestCase):
+    """Every table is tracked or exempt, so a new one cannot quietly go unrecorded."""
+
+    def setUp(self):
+        self.conn = self.fresh_db()
+
+    def tables(self):
+        return sorted(r['name'] for r in self.conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+                      if not r['name'].startswith(MACHINERY))
+
+    def triggers(self, table):
+        return sorted(r['name'] for r in self.conn.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = ?", (table,)))
+
+    def test_every_table_is_tracked_or_exempt(self):
+        self.assertEqual(self.tables(), sorted([*CHANGEABLE, *UNTRACKED]),
+                         'a table was added or dropped: give it history triggers and put it in '
+                         'CHANGEABLE and FIXED, or exempt it in UNTRACKED with a reason')
+
+    def test_a_tracked_table_has_all_three_triggers(self):
+        for table in CHANGEABLE:
+            with self.subTest(table=table):
+                self.assertEqual(self.triggers(table),
+                                 sorted(f'history_{table}_{op}' for op in ('insert', 'update', 'delete')))
+
+    def test_an_exempt_table_has_no_triggers(self):
+        for table in UNTRACKED:
+            with self.subTest(table=table):
+                self.assertEqual(self.triggers(table), [], f'{table} is exempt but has triggers')
 
 
 if __name__ == '__main__':

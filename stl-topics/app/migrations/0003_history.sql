@@ -19,7 +19,7 @@
 -- A version of a row lasts from its changed_at until the next row for the same
 -- (table_name, row_id). The latest row is the current state.
 --
--- Tracked: topics, meetings, bodies and topic_links. Not tracked: body_matchers
+-- Tracked: topics, meetings, bills, bodies and topic_links. Not tracked: body_matchers
 -- (owned by body_db_seeds.yaml, which git already versions) and external_ids.
 --
 -- An UPDATE that changes no column records nothing, so code may rewrite a row
@@ -134,6 +134,57 @@ BEGIN
             'ends_at', OLD.ends_at,
             'location', OLD.location,
             'contact', OLD.contact));
+END;
+
+-- bills
+
+CREATE TRIGGER history_bills_insert AFTER INSERT ON bills
+BEGIN
+    INSERT INTO history (table_name, row_id, op, data)
+    VALUES ('bills', NEW.id, 'I',
+        json_object(
+            'id', NEW.id,
+            'kind', NEW.kind,
+            'number', NEW.number,
+            'session', NEW.session,
+            'sponsors', NEW.sponsors,
+            'introduced_on', NEW.introduced_on,
+            'status', NEW.status));
+END;
+
+CREATE TRIGGER history_bills_update AFTER UPDATE ON bills
+WHEN OLD.id IS NOT NEW.id
+       OR OLD.kind IS NOT NEW.kind
+       OR OLD.number IS NOT NEW.number
+       OR OLD.session IS NOT NEW.session
+       OR OLD.sponsors IS NOT NEW.sponsors
+       OR OLD.introduced_on IS NOT NEW.introduced_on
+       OR OLD.status IS NOT NEW.status
+BEGIN
+    INSERT INTO history (table_name, row_id, op, data)
+    VALUES ('bills', NEW.id, 'U',
+        json_object(
+            'id', NEW.id,
+            'kind', NEW.kind,
+            'number', NEW.number,
+            'session', NEW.session,
+            'sponsors', NEW.sponsors,
+            'introduced_on', NEW.introduced_on,
+            'status', NEW.status));
+END;
+
+CREATE TRIGGER history_bills_delete AFTER DELETE ON bills
+BEGIN
+    INSERT INTO history (table_name, row_id, op, data)
+    VALUES ('bills', OLD.id, 'D',
+        json_object(
+            'id', OLD.id,
+            'kind', OLD.kind,
+            'number', OLD.number,
+            'session', OLD.session,
+            'sponsors', OLD.sponsors,
+            'introduced_on', OLD.introduced_on,
+            'status', OLD.status));
 END;
 
 -- bodies

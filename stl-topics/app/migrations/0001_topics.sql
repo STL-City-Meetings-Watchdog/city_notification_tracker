@@ -71,7 +71,9 @@ CREATE TABLE bodies (
 
 -- Directed edges. Reading "from --role--> to":
 --   meeting --held_by--> body      which body convened the meeting
---   meeting --takes_up--> bill     a bill on the meeting's agenda
+--   meeting --hears--> bill        a bill the meeting takes up for a hearing
+--   meeting --engrosses--> bill    a bill the meeting is to engross, after the
+--                                  full board has perfected it
 --   body    --part_of--> body      sub-body to parent body (a tree)
 -- The CHECK pins which kinds each role may join, and the composite FKs make
 -- from_kind/to_kind agree with the real topics. Cycles among part_of edges are
@@ -82,15 +84,16 @@ CREATE TABLE topic_links (
     to_id     INTEGER NOT NULL,
     to_kind   TEXT NOT NULL,
     role      TEXT NOT NULL,
-    ordinal   INTEGER,        -- agenda position, for takes_up
+    ordinal   INTEGER,        -- agenda position, for hears and engrosses
     PRIMARY KEY (from_id, to_id, role),
     FOREIGN KEY (from_id, from_kind) REFERENCES topics (id, kind) ON DELETE CASCADE,
     FOREIGN KEY (to_id, to_kind)     REFERENCES topics (id, kind) ON DELETE CASCADE,
     CHECK (from_id <> to_id),
     CHECK (
-           (role = 'held_by'  AND from_kind = 'meeting' AND to_kind = 'body')
-        OR (role = 'takes_up' AND from_kind = 'meeting' AND to_kind = 'bill')
-        OR (role = 'part_of'  AND from_kind = 'body'    AND to_kind = 'body')
+           (role = 'held_by'   AND from_kind = 'meeting' AND to_kind = 'body')
+        OR (role = 'hears'     AND from_kind = 'meeting' AND to_kind = 'bill')
+        OR (role = 'engrosses' AND from_kind = 'meeting' AND to_kind = 'bill')
+        OR (role = 'part_of'   AND from_kind = 'body'    AND to_kind = 'body')
     )
 );
 CREATE INDEX topic_links_to ON topic_links (to_id, role);

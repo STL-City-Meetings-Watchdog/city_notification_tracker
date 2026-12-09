@@ -209,18 +209,23 @@ class TopicLinks(DBTestCase):
         self.body = add_topic(self.conn, "body", "parent")
         self.sub = add_topic(self.conn, "body", "child")
 
-    def test_the_three_legal_roles(self):
+    def test_the_legal_roles(self):
         link(self.conn, self.meeting, "meeting", self.body, "body", "held_by")
-        link(
-            self.conn, self.meeting, "meeting", self.bill, "bill", "takes_up", ordinal=3
-        )
+        link(self.conn, self.meeting, "meeting", self.bill, "bill", "hears", ordinal=3)
         link(self.conn, self.sub, "body", self.body, "body", "part_of")
         self.assertEqual(count(self.conn, "topic_links"), 3)
+
+    def test_a_meeting_may_hear_and_engross_the_same_bill(self):
+        link(self.conn, self.meeting, "meeting", self.bill, "bill", "hears")
+        link(self.conn, self.meeting, "meeting", self.bill, "bill", "engrosses")
+        self.assertEqual(count(self.conn, "topic_links"), 2)
 
     def test_role_with_wrong_kinds_rejected(self):
         bad = [
             (self.meeting, "meeting", self.bill, "bill", "held_by"),
-            (self.body, "body", self.bill, "bill", "takes_up"),
+            (self.body, "body", self.bill, "bill", "hears"),
+            (self.body, "body", self.bill, "bill", "engrosses"),
+            (self.meeting, "meeting", self.body, "body", "engrosses"),
             (self.bill, "bill", self.body, "body", "part_of"),
             (self.body, "body", self.meeting, "meeting", "held_by"),  # backwards
         ]
@@ -231,6 +236,10 @@ class TopicLinks(DBTestCase):
     def test_unknown_role_rejected(self):
         with self.assertRaises(sqlite3.IntegrityError):
             link(self.conn, self.meeting, "meeting", self.body, "body", "friends_with")
+
+    def test_takes_up_is_no_longer_a_role(self):
+        with self.assertRaises(sqlite3.IntegrityError):
+            link(self.conn, self.meeting, "meeting", self.bill, "bill", "takes_up")
 
     def test_declared_kind_must_match_the_real_topic(self):
         # self.bill is a bill; claiming it is a meeting must fail the FK.
@@ -251,7 +260,7 @@ class TopicLinks(DBTestCase):
 
     def test_deleting_an_endpoint_removes_only_the_links(self):
         link(self.conn, self.meeting, "meeting", self.body, "body", "held_by")
-        link(self.conn, self.meeting, "meeting", self.bill, "bill", "takes_up")
+        link(self.conn, self.meeting, "meeting", self.bill, "bill", "hears")
         self.conn.execute("DELETE FROM topics WHERE id = ?", (self.body,))
         self.assertEqual(count(self.conn, "topic_links"), 1)
         self.assertEqual(count(self.conn, "meetings"), 1)  # the meeting itself survives
