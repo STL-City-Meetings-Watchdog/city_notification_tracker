@@ -31,7 +31,7 @@ sharing its ids. `topic_links` joins them (`held_by`, `hears`, `engrosses`, `par
 `external_ids` maps a source's key (the city's Event_ID) to a topic.
 Timestamps are UTC text, `YYYY-MM-DDTHH:MM:SSZ`; the city is America/Chicago.
 
-`history` is filled by triggers on `topics`, `meetings`, `bodies` and
+`history` is filled by triggers on `topics`, `meetings`, `bills`, `bodies` and
 `topic_links`. Read `migrations/0003_history.sql` before touching the schema.
 
 - A change to a tracked table's columns must drop and re-create its triggers
