@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Confirm Subscription — MO DNR Air Permits{% endblock %}
+{% block content %}
+<div class="container" style="max-width:540px;text-align:center;padding-top:60px;">
+  <div style="font-size:3rem;">✉️</div>
+  <h1 style="color:var(--navy);margin:16px 0 8px;">Confirm your subscription</h1>
+  <p style="color:var(--muted);margin-bottom:24px;">
+    Click the button below to start receiving air quality permit alerts.
+    If you didn't sign up, just close this page and you won't hear from us.
+  </p>
+  <form method="post" action="/verify/{{ token }}">
+    <button type="submit" class="btn btn-primary">Confirm subscription</button>
+  </form>
+</div>
+{% endblock %}
