@@ -14,17 +14,19 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 
-import sqlite3
+from collections.abc import Callable
+from datetime import datetime, timedelta, timezone
 
 from flask import Flask, render_template
 
 from shared import config, db
+from web import meeting_highlights
 
 
-def create_app():
+def create_app(clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc)):
+    """``clock`` returns the present as an aware datetime; tests replace it."""
     app = Flask(__name__)
 
-    base_url = config.base_url()
     db_path = config.db_path()
     # Crash at startup (visible in the deploy) rather than on the first request
     # if the migrate step has not run.
@@ -32,23 +34,19 @@ def create_app():
 
     @app.route('/')
     def index():
+        today = clock().astimezone(meeting_highlights.CITY_TZ).date()
+        labels = {today: 'Today', today + timedelta(days=1): 'Tomorrow'}
+        days = []
         conn = db.connect(db_path)
         try:
-            migrations = db.applied_migrations(conn)
-            counts = {row['kind']: row['n'] for row in conn.execute(
-                'SELECT kind, COUNT(*) AS n FROM topics GROUP BY kind')}
+            for day in meeting_highlights.days_to_highlight(today):
+                listings = meeting_highlights.on_day(conn, day)
+                # Nobody expects weekend meetings, so say nothing when there are none.
+                if listings or not meeting_highlights.is_weekend(day):
+                    days.append((labels.get(day), day, listings))
         finally:
             conn.close()
-        return render_template(
-            'index.html',
-            base_url=base_url,
-            db_path=db_path,
-            latest_migration=migrations[-1] if migrations else 'none',
-            migration_count=len(migrations),
-            counts=[(label, counts.get(kind, 0)) for kind, label in
-                    (('meeting', 'meetings'), ('bill', 'bills'), ('body', 'bodies'))],
-            sqlite_version=sqlite3.sqlite_version,
-        )
+        return render_template('index.html', days=days)
 
     @app.route('/healthz')
     def healthz():

@@ -12,7 +12,7 @@ a meeting, a body (board, committee, agency) or a bill.
 |---|---|
 | `migrator/` | yoyo migrations (`app/migrations/`), then seeds bodies |
 | `scraper/` | meetings, then bills, then links, every `SCRAPE_INTERVAL_HOURS` (12) |
-| `web/` | placeholder page showing counts |
+| `web/` | splash page: upcoming meetings, titles only (`days_to_highlight` picks the days) |
 | `notifier/` | placeholder; does nothing |
 
 From `app/` (system Python lacks the dependencies; a pyenv warning about
@@ -128,7 +128,8 @@ per pair and no record of what was named.
 
 - Scraping documents, and keeping document versions.
 - A page saying why meetings older than the city's feeds are not shown.
-- Web pages, including a list of unmatched meeting titles.
+- Web pages beyond the splash page: meeting and bill pages (then link the
+  splash titles to them), and a list of unmatched meeting titles.
 - Notifications and subscriptions. Agreed so far: the notifier walks `history`
   with a saved last-id, and only future meetings are news. Open: whether
   following a body includes its sub-bodies.
