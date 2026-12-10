@@ -37,6 +37,8 @@ jobs:
         STL_PERMITS_PROXY_BASE: ${{ secrets.STL_PERMITS_PROXY_BASE }}
         MO_PERMITS_SMTP_USER: ${{ secrets.MO_PERMITS_SMTP_USER }}
         MO_PERMITS_SMTP_PASS: ${{ secrets.MO_PERMITS_SMTP_PASS }}
+          MO_PERMITS_TURNSTILE_SITE_KEY: ${{ secrets.MO_PERMITS_TURNSTILE_SITE_KEY }}
+        MO_PERMITS_TURNSTILE_SECRET_KEY: ${{ secrets.MO_PERMITS_TURNSTILE_SECRET_KEY }}
         TARGET_DOMAIN: ${{ inputs.target_domain }}
         PERSISTENCE_DIR: ${{ inputs.persistence_dir }}
         ENVIRONMENT_NICKNAME: ${{ inputs.environment_nickname }}
