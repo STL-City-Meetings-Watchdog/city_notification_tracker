@@ -244,7 +244,7 @@ bodies:
     match: ['\bmhb\b', '\bmental health board\b']
   - slug: slwdb
     title: St. Louis Workforce Development Board
-    match: ['\bslwdb\b', '\bworkforce development board\b']
+    match: ['\bslwdb\b', '\bworkforce development board\b', '\bwspi\b']
   - slug: great_rivers_greenway
     title: Great Rivers Greenway
     match: ['\bgreat rivers greenway\b']

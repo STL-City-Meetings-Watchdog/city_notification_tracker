@@ -125,6 +125,7 @@ class ClassifyTests(SeededDBTestCase):
         ('St. Louis Workforce Development Board (SLWDB) Meeting', ['slwdb']),
         ('Finance Committee Meeting for the St. Louis Workforce Development Board', ['slwdb']),
         ('SLWDB WSPI Committee Meeting', ['slwdb']),
+        ('WSPI Committee Meeting', ['slwdb']),
         ('Great Rivers Greenway - August 2026 Board of Directors Meeting',
          ['great_rivers_greenway']),
         ('Senior Fund of St. Louis City - Board of Directors Meeting', ['senior_fund']),
