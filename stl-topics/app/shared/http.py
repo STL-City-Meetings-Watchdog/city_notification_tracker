@@ -17,6 +17,7 @@
 """Outbound HTTP: the User-Agent we send and which hosts go through the proxy."""
 
 import urllib.parse
+import urllib.request
 
 from shared import config
 
@@ -36,3 +37,10 @@ def fetch_url(url):
     if base and urllib.parse.urlsplit(url).hostname in PROXIED_HOSTS:
         return base + urllib.parse.quote(url, safe='')
     return url
+
+
+def fetch(url, timeout=60):
+    """GET ``url``, through the proxy if its host needs one; the body as bytes."""
+    request = urllib.request.Request(fetch_url(url), headers={'User-Agent': user_agent()})
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        return response.read()

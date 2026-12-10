@@ -77,7 +77,7 @@ def save_meeting(conn: sqlite3.Connection, matchers: Sequence[bodies.Matcher],
 
 
 @dataclass
-class Result:
+class MeetingSyncReport:
     created: int = 0
     updated: int = 0
     unmatched: int = 0         # saved, but no body recognised them
@@ -113,7 +113,7 @@ def mark_missing(conn: sqlite3.Connection, seen: set[str], now: str) -> int:
 def sync(conn: sqlite3.Connection, matchers: Sequence[bodies.Matcher],
          fetch: Callable[[str], bytes] = ical.fetch,
          urls: Sequence[str] | None = None,
-         now: str | None = None) -> Result:
+         now: str | None = None) -> MeetingSyncReport:
     """Read every feed, save every meeting in it, and flag those that have gone.
 
     A feed that cannot be fetched or parsed, or a meeting that cannot be saved,
@@ -126,7 +126,7 @@ def sync(conn: sqlite3.Connection, matchers: Sequence[bodies.Matcher],
     and holds nothing is taken at its word: its meetings are gone.
     ``now`` is UTC text, defaulting to the present.
     """
-    result = Result()
+    result = MeetingSyncReport()
     seen: set[str] = set()
     for url in urls if urls is not None else ical.feed_urls():
         try:

@@ -11,7 +11,7 @@ a meeting, a body (board, committee, agency) or a bill.
 | Package | State |
 |---|---|
 | `migrator/` | yoyo migrations (`app/migrations/`), then seeds bodies |
-| `scraper/` | iCal feeds into meetings, every `SCRAPE_INTERVAL_HOURS` (12) |
+| `scraper/` | meetings, then bills, then links, every `SCRAPE_INTERVAL_HOURS` (12) |
 | `web/` | placeholder page showing counts |
 | `notifier/` | placeholder; does nothing |
 
@@ -86,6 +86,33 @@ regexes. Only the seeder reads it; everything else reads the database.
 - Hearings, task forces and selection committees are left unmatched on purpose.
 - There is no "zoning" body; it is a subject, not a body.
 
+## Bills and their meetings
+
+A pass is `scraper/meetings.py`, `bills.py`, then `links.py`. Links come last so
+that neither side has to exist before the other is saved.
+
+- Bills are the current session's, keyed by the city's `BBId`. Printed numbers
+  start again each session. The timeline on a bill's page is read, not stored.
+- Upcoming aldermanic meetings: the event page is the authority. Linked bills are
+  `hears`; "will engross Board Bill Number 59CS" in the prose is `engrosses`.
+- Past meetings: `hears` only, matched from the committee and date of a timeline
+  hearing within `BILL_BACKLINK_DAYS` (60). Add-only; never remove these.
+- A failed page, an unknown bill or an unreadable link must never remove a link.
+- Page requests are spaced a second apart (`scraper/__main__.py`).
+
+## Outstanding issue: unmatched references
+
+The city says one thing is connected to another and we cannot find or read the
+other: a meeting page names a bill we lack or has a bill link we cannot read, or
+a bill's timeline has a hearing that matches no meeting, or several. Today these
+only log an error starting `UNMATCHED REFERENCE` (`scraper/links.py`). Nothing
+stores them and no page shows them.
+
+Wanted: the meeting or bill page says there is a problem. Leaning towards a small
+table (who pointed, what they named, first seen), built along with the pages.
+Placeholder "Missing Bill" / "Missing Meeting" topics were considered: one link
+per pair and no record of what was named.
+
 ## The city's feeds
 
 - Four iCal feeds by event type, at stlouis-mo.gov. The VPS is blocked, so
@@ -99,10 +126,13 @@ regexes. Only the seeder reads it; everything else reads the database.
 
 ## Not built yet
 
-- Scraping documents and bills, and keeping document versions.
+- Scraping documents, and keeping document versions.
+- A page saying why meetings older than the city's feeds are not shown.
 - Web pages, including a list of unmatched meeting titles.
 - Notifications and subscriptions. Agreed so far: the notifier walks `history`
   with a saved last-id, and only future meetings are news. Open: whether
   following a body includes its sub-bodies.
 
 Postgres was considered and set aside for simplicity.
+
+`engrosses` links for past meetings: too complex to be worth building.

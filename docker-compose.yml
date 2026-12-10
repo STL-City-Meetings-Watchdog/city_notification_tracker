@@ -7,6 +7,7 @@ x-stl-topics-base: &stl-topics-base
     - BASE_URL=https://stl-topics.${TARGET_DOMAIN}
     - DATA_DIR=/app/data
     - PROXY_BASE=${STL_TOPICS_PROXY_BASE:-}
+    - BILL_BACKLINK_DAYS=${STL_TOPICS_BILL_BACKLINK_DAYS:-60}
   volumes:
     - ${PERSISTENCE_DIR}/stl-topics/data:/app/data
 

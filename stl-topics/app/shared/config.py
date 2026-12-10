@@ -45,6 +45,18 @@ def scrape_interval_hours():
     return hours
 
 
+def bill_backlink_days():
+    """How far back a committee hearing may be and still be linked to its meeting.
+
+    BILL_BACKLINK_DAYS, default 60: about as long as the city's feeds keep a
+    past meeting, so older hearings have no meeting here to link to.
+    """
+    days = int(os.environ.get('BILL_BACKLINK_DAYS') or 60)
+    if days < 0:
+        raise RuntimeError(f'BILL_BACKLINK_DAYS must not be negative, got {days}')
+    return days
+
+
 def db_path():
     """Where topics.db lives, inside DATA_DIR.
 

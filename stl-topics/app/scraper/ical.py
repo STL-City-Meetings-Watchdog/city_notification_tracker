@@ -32,7 +32,6 @@ schema uses, '2026-10-05T19:00:00Z'.
 import logging
 import re
 import urllib.parse
-import urllib.request
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from typing import NamedTuple
@@ -83,10 +82,7 @@ def feed_urls() -> list[str]:
 
 def fetch(url: str, timeout: float = 60) -> bytes:
     """GET a feed, through the proxy if stlouis-mo.gov needs one (see shared.http)."""
-    request = urllib.request.Request(
-        http.fetch_url(url), headers={'User-Agent': http.user_agent()})
-    with urllib.request.urlopen(request, timeout=timeout) as response:
-        return response.read()
+    return http.fetch(url, timeout)
 
 
 def parse_feed(data: bytes) -> Feed:
