@@ -48,6 +48,19 @@ SMTP_PASS    = os.environ.get('SMTP_PASS', '')
 # e.g. https://your-worker.workers.dev/?url=
 CF_PROXY_URL = os.environ.get('CF_PROXY_URL', '')
 
+# Signup protection. Turnstile (Cloudflare's captcha) is only used when both
+# keys are set, so the app still works without them.
+TURNSTILE_SITE_KEY   = os.environ.get('TURNSTILE_SITE_KEY', '')
+TURNSTILE_SECRET_KEY = os.environ.get('TURNSTILE_SECRET_KEY', '')
+TURNSTILE_ENABLED    = bool(TURNSTILE_SITE_KEY and TURNSTILE_SECRET_KEY)
+# Set to 1 only when every request reaches the app through Cloudflare's proxy;
+# otherwise the CF-Connecting-IP header can be faked.
+TRUST_CF_CONNECTING_IP = os.environ.get('TRUST_CF_CONNECTING_IP', '') == '1'
+SIGNUPS_PER_IP_PER_HOUR    = int(os.environ.get('SIGNUPS_PER_IP_PER_HOUR', 5))
+VERIFY_EMAIL_COOLDOWN_HRS  = int(os.environ.get('VERIFY_EMAIL_COOLDOWN_HRS', 24))
+MAX_VERIFY_EMAILS_PER_DAY  = int(os.environ.get('MAX_VERIFY_EMAILS_PER_DAY', 30))
+UNVERIFIED_EXPIRY_DAYS     = 7
+
 DNR_BASE      = 'https://dnr.mo.gov'
 ISSUED_HTML   = '/air/business-industry/permits/issued'
 PENDING_HTML  = '/air/business-industry/permits/pending'
@@ -656,64 +669,152 @@ def search():
         page=page, total=total, total_pages=total_pages,
         counties=MO_COUNTIES, permit_type_groups=PERMIT_TYPE_GROUPS)
 
+# ── Signup protection ───────────────────────────────────────────────────────────
+EMAIL_RE = re.compile(r'[^@\s]+@[^@\s]+\.[^@\s]+')
+
+def _client_ip():
+    if TRUST_CF_CONNECTING_IP and request.headers.get('CF-Connecting-IP'):
+        return request.headers['CF-Connecting-IP'].strip()
+    # The last X-Forwarded-For entry is the one added by our own proxy (Traefik);
+    # earlier entries come from the client and can be faked.
+    xff = request.headers.get('X-Forwarded-For', '')
+    if xff:
+        return xff.split(',')[-1].strip()
+    return request.remote_addr or ''
+
+def _turnstile_passed(ip):
+    if not TURNSTILE_ENABLED:
+        return True
+    token = request.form.get('cf-turnstile-response', '')
+    if not token:
+        return False
+    try:
+        r = requests.post(
+            'https://challenges.cloudflare.com/turnstile/v0/siteverify',
+            data={'secret': TURNSTILE_SECRET_KEY, 'response': token, 'remoteip': ip},
+            timeout=10)
+        return bool(r.json().get('success'))
+    except Exception as e:
+        logger.error(f"Turnstile check failed: {e}")
+        return False
+
+def _prepare_signup_tables(conn):
+    """Create the send log if needed and clear out old records."""
+    c = conn.cursor()
+    c.execute('''CREATE TABLE IF NOT EXISTS verify_sends (
+        id      INTEGER PRIMARY KEY AUTOINCREMENT,
+        email   TEXT,
+        ip      TEXT,
+        sent_at DATETIME DEFAULT CURRENT_TIMESTAMP)''')
+    c.execute("DELETE FROM verify_sends WHERE sent_at < datetime('now', '-7 days')")
+    # Forget signups that were never confirmed.
+    c.execute("DELETE FROM subscribers WHERE verified = 0 AND created_at < datetime('now', ?)",
+              (f'-{UNVERIFIED_EXPIRY_DAYS} days',))
+
+def _may_send_verification(conn, email, ip):
+    """Apply the sending limits. Records the send and returns True if allowed."""
+    c = conn.cursor()
+    checks = [
+        ('per-IP limit',
+         "SELECT COUNT(*) FROM verify_sends WHERE ip = ? AND sent_at > datetime('now', '-1 hour')",
+         (ip,), SIGNUPS_PER_IP_PER_HOUR),
+        ('per-address cooldown',
+         "SELECT COUNT(*) FROM verify_sends WHERE email = ? AND sent_at > datetime('now', ?)",
+         (email, f'-{VERIFY_EMAIL_COOLDOWN_HRS} hours'), 1),
+        ('daily cap',
+         "SELECT COUNT(*) FROM verify_sends WHERE sent_at > datetime('now', '-1 day')",
+         (), MAX_VERIFY_EMAILS_PER_DAY),
+    ]
+    for reason, sql, args, limit in checks:
+        if c.execute(sql, args).fetchone()[0] >= limit:
+            logger.warning(f"Signup blocked ({reason}): {email} from {ip}")
+            return False
+    c.execute('INSERT INTO verify_sends (email, ip) VALUES (?, ?)', (email, ip))
+    return True
+
+def _subscribe_page(**kwargs):
+    return render_template('subscribe.html',
+        counties=MO_COUNTIES, permit_type_groups=PERMIT_TYPE_GROUPS,
+        turnstile_site_key=TURNSTILE_SITE_KEY if TURNSTILE_ENABLED else '',
+        **kwargs)
+
 @app.route('/subscribe', methods=['GET', 'POST'])
 def subscribe():
-    if request.method == 'POST':
-        email         = request.form.get('email', '').strip().lower()
-        county_filter = ','.join(request.form.getlist('county_filter')) or 'all'
-        type_filter   = ','.join(request.form.getlist('type_filter'))   or 'all'
+    if request.method != 'POST':
+        return _subscribe_page()
 
-        if not email or '@' not in email:
-            return render_template('subscribe.html',
-                error='Please enter a valid email address.',
-                counties=MO_COUNTIES, permit_type_groups=PERMIT_TYPE_GROUPS)
+    email = request.form.get('email', '').strip().lower()
+    # Only accept values that the form offers.
+    valid_types   = set(PERMIT_TYPE_GROUPS.values())
+    county_filter = ','.join(c for c in request.form.getlist('county_filter') if c in MO_COUNTIES) or 'all'
+    type_filter   = ','.join(t for t in request.form.getlist('type_filter') if t in valid_types) or 'all'
+    ip = _client_ip()
 
-        conn = get_db()
-        c    = conn.cursor()
-        c.execute('SELECT id, verified FROM subscribers WHERE email = ?', (email,))
-        existing = c.fetchone()
+    # The "website" field is hidden from people, so only bots fill it in.
+    # Show them the normal success page so they can't tell they were caught.
+    if request.form.get('website'):
+        logger.warning(f"Signup blocked (honeypot): {email} from {ip}")
+        return _subscribe_page(success=True)
 
-        if existing and existing['verified']:
-            conn.close()
-            return render_template('subscribe.html',
-                error='This email is already subscribed.',
-                counties=MO_COUNTIES, permit_type_groups=PERMIT_TYPE_GROUPS)
+    if len(email) > 254 or not EMAIL_RE.fullmatch(email):
+        return _subscribe_page(error='Please enter a valid email address.')
 
-        verify_token = secrets.token_urlsafe(32)
-        unsub_token  = secrets.token_urlsafe(32)
+    if not _turnstile_passed(ip):
+        logger.warning(f"Signup blocked (Turnstile): {email} from {ip}")
+        return _subscribe_page(error='Please complete the "verify you are human" check and try again.')
 
-        if existing:
-            c.execute(
-                'UPDATE subscribers SET verify_token=?, county_filter=?, permit_type_filter=? WHERE email=?',
-                (verify_token, county_filter, type_filter, email))
-        else:
-            c.execute('''
-                INSERT INTO subscribers (email, county_filter, permit_type_filter, verify_token, unsubscribe_token)
-                VALUES (?,?,?,?,?)
-            ''', (email, county_filter, type_filter, verify_token, unsub_token))
+    conn = get_db()
+    _prepare_signup_tables(conn)
+    c    = conn.cursor()
+    c.execute('SELECT id, verified FROM subscribers WHERE email = ?', (email,))
+    existing = c.fetchone()
 
+    if existing and existing['verified']:
         conn.commit()
         conn.close()
-        send_verification_email(email, verify_token)
-        return render_template('subscribe.html', success=True,
-            counties=MO_COUNTIES, permit_type_groups=PERMIT_TYPE_GROUPS)
+        return _subscribe_page(error='This email is already subscribed.')
 
-    return render_template('subscribe.html',
-        counties=MO_COUNTIES, permit_type_groups=PERMIT_TYPE_GROUPS)
+    if not _may_send_verification(conn, email, ip):
+        conn.commit()
+        conn.close()
+        return _subscribe_page(success=True)
 
-@app.route('/verify/<token>')
+    verify_token = secrets.token_urlsafe(32)
+    unsub_token  = secrets.token_urlsafe(32)
+
+    if existing:
+        c.execute(
+            'UPDATE subscribers SET verify_token=?, county_filter=?, permit_type_filter=? WHERE email=?',
+            (verify_token, county_filter, type_filter, email))
+    else:
+        c.execute('''
+            INSERT INTO subscribers (email, county_filter, permit_type_filter, verify_token, unsubscribe_token)
+            VALUES (?,?,?,?,?)
+        ''', (email, county_filter, type_filter, verify_token, unsub_token))
+
+    conn.commit()
+    conn.close()
+    send_verification_email(email, verify_token)
+    return _subscribe_page(success=True)
+
+@app.route('/verify/<token>', methods=['GET', 'POST'])
 def verify(token):
     conn = get_db()
     c    = conn.cursor()
     c.execute('SELECT id FROM subscribers WHERE verify_token = ?', (token,))
     row = c.fetchone()
-    if row:
-        c.execute('UPDATE subscribers SET verified=1, verify_token=NULL WHERE id=?', (row['id'],))
-        conn.commit()
+    if not row:
         conn.close()
-        return render_template('verified.html')
+        return render_template('verified.html', error=True)
+    if request.method == 'GET':
+        # Opening the link only shows a Confirm button. Email security scanners
+        # open every link in a message, but they don't press buttons.
+        conn.close()
+        return render_template('confirm.html', token=token)
+    c.execute('UPDATE subscribers SET verified=1, verify_token=NULL WHERE id=?', (row['id'],))
+    conn.commit()
     conn.close()
-    return render_template('verified.html', error=True)
+    return render_template('verified.html')
 
 @app.route('/unsubscribe/<token>')
 def unsubscribe(token):

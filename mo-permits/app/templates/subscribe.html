@@ -49,6 +49,17 @@
         </div>
         <p style="font-size:.78rem;color:var(--muted);margin-top:4px;">Leave all unchecked to receive all permit types.</p>
       </div>
+      {# Hidden from people; bots that fill in every field get caught. #}
+      <div style="position:absolute;left:-10000px;top:auto;width:1px;height:1px;overflow:hidden;" aria-hidden="true">
+        <label>Leave this field empty <input type="text" name="website" tabindex="-1" autocomplete="off"></label>
+      </div>
+
+      {% if turnstile_site_key %}
+      <div class="form-group">
+        <div class="cf-turnstile" data-sitekey="{{ turnstile_site_key }}"></div>
+      </div>
+      <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+      {% endif %}
 
       <button type="submit" class="btn btn-primary" style="width:100%;padding:12px;">
         Subscribe
