@@ -35,14 +35,14 @@ class SaveMeetingTests(DBTestCase):
         self.assertTrue(saved.created)
         self.assertEqual(saved.bodies, ['infrastructure'])
         row = self.conn.execute(
-            'SELECT t.kind, t.title, t.source_url, m.starts_at, m.location, m.contact, e.source, e.key '
-            'FROM topics t JOIN meetings m USING (id) JOIN external_ids e ON e.topic_id = t.id '
+            'SELECT t.kind, t.title, t.source_url, m.starts_at, m.location, m.contact, m.city_id '
+            'FROM topics t JOIN meetings m USING (id) '
             'WHERE t.id = ?', (saved.topic_id,)).fetchone()
         self.assertEqual(tuple(row), (
             'meeting', 'Public Infrastructure and Utilities Committee',
             'https://www.stlouis-mo.gov/events/eventdetails.cfm?Event_ID=55583',
             '2026-10-07T20:30:00Z', 'Kennedy Room 208',
-            'Doe, Jane <jdoe@example.com>', 'stlouis-mo.gov:event', '55583'))
+            'Doe, Jane <jdoe@example.com>', '55583'))
         self.assertEqual(self.held_by(saved.topic_id), ['infrastructure'])
 
     def test_saving_again_updates_instead_of_duplicating(self):
@@ -51,7 +51,6 @@ class SaveMeetingTests(DBTestCase):
         self.assertFalse(second.created)
         self.assertEqual(second.topic_id, first.topic_id)
         self.assertEqual(count(self.conn, 'meetings'), 1)
-        self.assertEqual(count(self.conn, 'external_ids'), 1)
         self.assertEqual(self.conn.execute(
             "SELECT COUNT(*) FROM topics WHERE kind = 'meeting'").fetchone()[0], 1)
         row = self.conn.execute('SELECT starts_at, location FROM meetings WHERE id = ?',
@@ -84,6 +83,16 @@ class SaveMeetingTests(DBTestCase):
             self.conn.execute('SELECT summary FROM topics WHERE id = ?', (saved.topic_id,)).fetchone()[0],
             'written elsewhere')
 
+    def test_every_save_notes_when_the_meeting_was_fetched(self):
+        topic_id = self.save().topic_id
+        self.conn.execute("UPDATE fetches SET fetched_at = '2000-01-01T00:00:00Z'")
+        changes = count(self.conn, 'history')
+        self.save()
+        (row,) = self.conn.execute('SELECT topic_id, fetched_at FROM fetches').fetchall()
+        self.assertEqual(row['topic_id'], topic_id)
+        self.assertRegex(row['fetched_at'], r'^20[2-9]\d-\d\d-\d\dT\d\d:\d\d:\d\dZ$')
+        self.assertEqual(count(self.conn, 'history'), changes)
+
     def test_a_reschedule_is_recorded_with_the_old_and_the_new_time(self):
         first = self.save()
         self.save(start='DTSTART;TZID=America/Chicago:20261014T153000')
@@ -111,7 +120,6 @@ class SaveMeetingTests(DBTestCase):
             with self.assertRaises(RuntimeError):
                 self.save()
         self.assertEqual(count(self.conn, 'meetings'), 0)
-        self.assertEqual(count(self.conn, 'external_ids'), 0)
 
 
 class SyncTests(DBTestCase):
@@ -130,11 +138,19 @@ class SyncTests(DBTestCase):
         kw.setdefault('now', NOW)
         return meetings.sync(self.conn, self.matchers, fetch=fetch, urls=list(feeds), **kw)
 
+    def test_an_event_with_no_event_id_is_not_stored_and_holds_back_missing_detection(self):
+        self.sync({'a': feed(vevent('1'))}, now='2026-10-01T00:00:00Z')
+        unusable = vevent('2', url=False)
+        with self.assertLogs('scraper.ical', 'ERROR'):
+            report = self.sync({'a': feed(unusable)})  # meeting 1 is gone from the feed
+        self.assertEqual(report.skipped_events, 1)
+        self.assertEqual(count(self.conn, 'meetings'), 1)
+        self.assertEqual(self.missing(), {})  # not a clean pass, so nothing is flagged
+
     def missing(self):
         """{event key: missing_since} for the meetings flagged as missing."""
         return dict(self.conn.execute(
-            'SELECT e.key, m.missing_since FROM meetings m JOIN external_ids e ON e.topic_id = m.id '
-            'WHERE m.missing_since IS NOT NULL'))
+            'SELECT city_id, missing_since FROM meetings WHERE missing_since IS NOT NULL'))
 
     def changes_since(self, mark):
         """What history gained after id ``mark``: (event key, table, op, detail), sorted.
@@ -142,7 +158,7 @@ class SyncTests(DBTestCase):
         detail is {column: (before, after)} for an update, the body's slug for a
         link, and None for a new row.
         """
-        key = dict(self.conn.execute('SELECT topic_id, key FROM external_ids'))
+        key = dict(self.conn.execute('SELECT id, city_id FROM meetings'))
         slug = dict(self.conn.execute('SELECT id, slug FROM bodies'))
         changes = []
         for row in self.conn.execute('SELECT * FROM history WHERE id > ? ORDER BY id', (mark,)):
@@ -281,7 +297,7 @@ class SyncTests(DBTestCase):
         real = meetings.save_meeting
 
         def flaky(conn, matchers, e):
-            if e.key == '2':
+            if e.city_id == '2':
                 raise RuntimeError('boom')
             return real(conn, matchers, e)
 

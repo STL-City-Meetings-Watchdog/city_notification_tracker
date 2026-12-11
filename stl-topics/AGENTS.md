@@ -12,8 +12,11 @@ a meeting, a body (board, committee, agency) or a bill.
 |---|---|
 | `migrator/` | yoyo migrations (`app/migrations/`), then seeds bodies |
 | `scraper/` | meetings, then bills, then links, every `SCRAPE_INTERVAL_HOURS` (12) |
-| `web/` | splash page: upcoming meetings, titles only (`days_to_highlight` picks the days) |
+| `web/` | summarizes upcoming topics for the public web
 | `notifier/` | placeholder; does nothing |
+
+A page names a meeting with `meeting_mention` (`web/templates/mentions.html`),
+which links it. Do not write the link in a page.
 
 From `app/` (system Python lacks the dependencies; a pyenv warning about
 `.python-version` is harmless):
@@ -28,7 +31,11 @@ of a deployed database that the maintainer wants examined: open it read-only.
 
 SQLite, class table inheritance: `topics` plus `meetings`, `bodies`, `bills`
 sharing its ids. `topic_links` joins them (`held_by`, `hears`, `engrosses`, `part_of`).
-`external_ids` maps a source's key (the city's Event_ID) to a topic.
+Roles are `shared/link_role.py`'s `LinkRole`, never a bare string; adding one also
+means widening the CHECK (a test fails until both agree).
+`external_ids` maps a source's key (a bill's BBId) to a topic. A meeting carries
+the city's Event_ID itself: `meetings.city_id`, required and unique, and the key of
+its page, `meetings/<city_id>`.
 Timestamps are UTC text, `YYYY-MM-DDTHH:MM:SSZ`; the city is America/Chicago.
 
 `history` is filled by triggers on `topics`, `meetings`, `bills`, `bodies` and
@@ -38,7 +45,8 @@ Timestamps are UTC text, `YYYY-MM-DDTHH:MM:SSZ`; the city is America/Chicago.
   (see `0004`). `tests/test_history.py` fails until then.
 - Rewrite a row freely, but never delete and re-insert unchanged rows: that
   records noise. See `reconcile_held_by`.
-- Do not add a column that changes on every pass (such as "last seen").
+- Do not add a column that changes on every pass (such as "last seen"). When a
+  meeting was last read is in the untracked `fetches` table for that reason.
 - Order history by `id`, not `changed_at`. A key absent from old JSON means NULL.
 - yoyo tracks migrations by name. Editing an applied one silently does nothing
   to existing databases. Once anything is in production, only add new ones.
@@ -115,6 +123,11 @@ per pair and no record of what was named.
 
 ## The city's feeds
 
+- The Event_ID comes from the event's URL. An event without one is not stored: the
+  scraper logs an error and counts it skipped, which also holds back the search for
+  missing meetings while it stays in a feed. The feed's UID has always been
+  `STL-<Event_ID>` (all 278 events, 2026-12-10); we do not use it, but warn if it
+  stops matching.
 - Four iCal feeds by event type, at stlouis-mo.gov. The VPS is blocked, so
   deployed scrapers go through a Cloudflare Worker (`PROXY_BASE`).
 - Past events stay about 60 days (observed, not documented).
@@ -128,8 +141,9 @@ per pair and no record of what was named.
 
 - Scraping documents, and keeping document versions.
 - A page saying why meetings older than the city's feeds are not shown.
-- Web pages beyond the splash page: meeting and bill pages (then link the
-  splash titles to them), and a list of unmatched meeting titles.
+- Web pages: `bodies/<slug>`, `bills/<session>/<number>` (then link the bills on
+  meeting pages to them), history on meeting pages, and a list of unmatched
+  meeting titles. Routes are per kind; there is no generic topic page.
 - Notifications and subscriptions. Agreed so far: the notifier walks `history`
   with a saved last-id, and only future meetings are news. Open: whether
   following a body includes its sub-bodies.

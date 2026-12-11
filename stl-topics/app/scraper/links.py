@@ -40,8 +40,10 @@ from datetime import datetime, timedelta, timezone
 
 from bs4 import BeautifulSoup
 
-from scraper import bills, bodies, ical
+from scraper import bills, bodies
 from shared import db, http
+from shared.city_time import CITY_TZ
+from shared.link_role import LinkRole
 
 log = logging.getLogger(__name__)
 
@@ -56,13 +58,13 @@ EVENT_URL = 'https://www.stlouis-mo.gov/events/eventdetails.cfm?Event_ID={}'
 ENGROSS = re.compile(r'\bengross(?:es|ed)?\s+(?:the\s+following\s+Board\s+Bill\s*:\s*)?'
                      r'Board\s+Bill\s+(?:Number\s+)?(\d+)[A-Z]*\b', re.IGNORECASE)
 
-# The Board of Aldermen and every body that is part of it.
+# The Board of Aldermen and every body that is part of it. Takes LinkRole.PART_OF.
 ALDERMANIC = """
     WITH RECURSIVE aldermanic(id) AS (
         SELECT id FROM bodies WHERE slug = 'aldermen'
         UNION
         SELECT l.from_id FROM topic_links l JOIN aldermanic a ON l.to_id = a.id
-         WHERE l.role = 'part_of')
+         WHERE l.role = ?)
 """
 
 
@@ -122,19 +124,19 @@ class LinkSyncReport:
     ambiguous: int = 0         # a recent hearing matching more than one meeting
 
 
-def _have(conn: sqlite3.Connection, meeting_id: int, role: str) -> dict[int, int | None]:
+def _have(conn: sqlite3.Connection, meeting_id: int, role: LinkRole) -> dict[int, int | None]:
     return {r['to_id']: r['ordinal'] for r in conn.execute(
         'SELECT to_id, ordinal FROM topic_links WHERE from_id = ? AND role = ?', (meeting_id, role))}
 
 
-def _add(conn: sqlite3.Connection, meeting_id: int, bill_id: int, role: str,
+def _add(conn: sqlite3.Connection, meeting_id: int, bill_id: int, role: LinkRole,
          ordinal: int | None) -> None:
     conn.execute(
         'INSERT INTO topic_links (from_id, from_kind, to_id, to_kind, role, ordinal) '
         "VALUES (?, 'meeting', ?, 'bill', ?, ?)", (meeting_id, bill_id, role, ordinal))
 
 
-def reconcile(conn: sqlite3.Connection, meeting_id: int, role: str,
+def reconcile(conn: sqlite3.Connection, meeting_id: int, role: LinkRole,
               wanted: dict[int, int], remove: bool, result: LinkSyncReport) -> None:
     """Make a meeting's ``role`` links match ``wanted`` (bill id to agenda
     position), writing only what differs.
@@ -161,48 +163,55 @@ def sync_upcoming(conn: sqlite3.Connection, fetch: Callable[[str], bytes], now: 
                   result: LinkSyncReport) -> None:
     """Read the page of every aldermanic meeting still to come and match its bills."""
     rows = conn.execute(
-        ALDERMANIC +
-        'SELECT DISTINCT m.id, e.key FROM meetings m '
-        'JOIN external_ids e ON e.topic_id = m.id AND e.source = ? '
-        "JOIN topic_links h ON h.from_id = m.id AND h.role = 'held_by' "
-        'WHERE h.to_id IN (SELECT id FROM aldermanic) '
-        'AND m.missing_since IS NULL AND m.starts_at > ? ORDER BY m.id',
-        (ical.SOURCE, now.strftime('%Y-%m-%dT%H:%M:%SZ'))).fetchall()
+        ALDERMANIC + "SELECT DISTINCT m.id, m.city_id FROM meetings m "
+        "JOIN topic_links h ON h.from_id = m.id AND h.role = ? "
+        "WHERE h.to_id IN (SELECT id FROM aldermanic) "
+        "AND m.missing_since IS NULL AND m.starts_at > ? ORDER BY m.id",
+        (LinkRole.PART_OF, LinkRole.HELD_BY, now.strftime("%Y-%m-%dT%H:%M:%SZ")),
+    ).fetchall()
     # Bill numbers start again each session; the newest we hold is the current one.
     session = conn.execute('SELECT MAX(session) FROM bills').fetchone()[0]
 
     for row in rows:
         try:
-            agenda = parse_agenda(fetch(EVENT_URL.format(row['key'])))
+            agenda = parse_agenda(fetch(EVENT_URL.format(row["city_id"])))
         except Exception:
-            log.exception('could not read the page of event %s', row['key'])
+            log.exception("could not read the page of event %s", row["city_id"])
             result.failed_agendas += 1
             continue
         result.agendas += 1
         for item in agenda.unreadable:
-            log.error('%s: event %s has %s, which we cannot read; removing no links',
-                      UNMATCHED, row['key'], item)
+            log.error(
+                "%s: event %s has %s, which we cannot read; removing no links",
+                UNMATCHED,
+                row["city_id"],
+                item,
+            )
 
         with db.transaction(conn):
-            found: dict[str, dict[int, int]] = {'hears': {}, 'engrosses': {}}
+            found: dict[LinkRole, dict[int, int]] = {LinkRole.HEARS: {}, LinkRole.ENGROSSES: {}}
             unresolved = []
             for ordinal, bbid in enumerate(agenda.hears, 1):
                 bill = conn.execute('SELECT topic_id FROM external_ids WHERE source = ? AND key = ?',
                                     (bills.SOURCE, bbid)).fetchone()
                 if bill:
-                    found['hears'][bill['topic_id']] = ordinal
+                    found[LinkRole.HEARS][bill['topic_id']] = ordinal
                 else:
                     unresolved.append(f'BBId {bbid}')
             for ordinal, number in enumerate(agenda.engrosses, 1):
                 bill = conn.execute('SELECT id FROM bills WHERE session = ? AND number = ?',
                                     (session, number)).fetchone()
                 if bill:
-                    found['engrosses'][bill['id']] = ordinal
+                    found[LinkRole.ENGROSSES][bill['id']] = ordinal
                 else:
                     unresolved.append(f'Board Bill Number {number} of session {session}')
             for name in unresolved:
-                log.error('%s: event %s lists %s, but we have no such bill',
-                          UNMATCHED, row['key'], name)
+                log.error(
+                    "%s: event %s lists %s, but we have no such bill",
+                    UNMATCHED,
+                    row["city_id"],
+                    name,
+                )
             result.unresolved += len(unresolved)
             for role, wanted in found.items():
                 reconcile(conn, row['id'], role, wanted,
@@ -218,7 +227,7 @@ def sync_past(conn: sqlite3.Connection, matchers: Sequence[bodies.Matcher],
     committee held on that date. If there is none, or more than one, no link is
     made. Only hearings in the last ``backlink_days`` days are considered.
     """
-    today = now.astimezone(ical.CITY_TZ).date()
+    today = now.astimezone(CITY_TZ).date()
     since = today - timedelta(days=backlink_days)
     ids = {m.slug: m.id for m in matchers}
 
@@ -230,10 +239,10 @@ def sync_past(conn: sqlite3.Connection, matchers: Sequence[bodies.Matcher],
             for slug in bodies.classify(matchers, action.committee):
                 for row in conn.execute(
                         'SELECT m.id, m.starts_at FROM meetings m '
-                        "JOIN topic_links h ON h.from_id = m.id AND h.role = 'held_by' "
+                        'JOIN topic_links h ON h.from_id = m.id AND h.role = ? '
                         'WHERE h.to_id = ? AND m.missing_since IS NULL AND m.starts_at <= ?',
-                        (ids[slug], now.strftime('%Y-%m-%dT%H:%M:%SZ'))):
-                    started = datetime.fromisoformat(row['starts_at']).astimezone(ical.CITY_TZ)
+                        (LinkRole.HELD_BY, ids[slug], now.strftime('%Y-%m-%dT%H:%M:%SZ'))):
+                    started = datetime.fromisoformat(row['starts_at']).astimezone(CITY_TZ)
                     if started.date() == action.on:
                         held.append(row['id'])
             if len(held) != 1:
@@ -246,8 +255,8 @@ def sync_past(conn: sqlite3.Connection, matchers: Sequence[bodies.Matcher],
                           action.committee, action.on, len(held))
                 continue
             with db.transaction(conn):
-                if bill_id not in _have(conn, held[0], 'hears'):
-                    _add(conn, held[0], bill_id, 'hears', None)
+                if bill_id not in _have(conn, held[0], LinkRole.HEARS):
+                    _add(conn, held[0], bill_id, LinkRole.HEARS, None)
                     result.added += 1
 
 

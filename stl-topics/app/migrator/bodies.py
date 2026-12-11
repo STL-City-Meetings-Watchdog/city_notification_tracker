@@ -29,6 +29,7 @@ from pathlib import Path
 import yaml
 
 from shared import db
+from shared.link_role import LinkRole
 
 BODIES_FILE = Path(__file__).resolve().parent / 'body_db_seeds.yaml'
 
@@ -144,12 +145,12 @@ def seed(conn, bodies):
         for b in bodies:
             parent = ids.get(b.parent)  # None when there is no parent
             conn.execute("DELETE FROM topic_links "
-                         "WHERE role = 'part_of' AND from_id = ? AND to_id IS NOT ?",
-                         (ids[b.slug], parent))
+                         "WHERE role = ? AND from_id = ? AND to_id IS NOT ?",
+                         (LinkRole.PART_OF, ids[b.slug], parent))
             if parent is not None:
                 conn.execute(
                     "INSERT OR IGNORE INTO topic_links (from_id, from_kind, to_id, to_kind, role) "
-                    "VALUES (?, 'body', ?, 'body', 'part_of')", (ids[b.slug], parent))
+                    "VALUES (?, 'body', ?, 'body', ?)", (ids[b.slug], parent, LinkRole.PART_OF))
         # Last, so the raise below rolls back the inserts and updates above.
         stray = [r for r in conn.execute(
             'SELECT b.slug, t.title FROM bodies b JOIN topics t ON t.id = b.id ORDER BY b.id')

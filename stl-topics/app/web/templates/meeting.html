@@ -1,0 +1,33 @@
+{% extends 'base.html' %}
+{% block title %}{{ meeting.title }} &middot; StL Topics{% endblock %}
+{% macro stamp(when) %}{% if when %}<time datetime="{{ when.isoformat() }}">{{ when.strftime('%B %-d, %Y - %-I:%M %p %Z') }}</time>{% else %}Not recorded{% endif %}{% endmacro %}
+{% block content %}
+        <h2>{{ meeting.title }}</h2>
+        {% if not meeting.starts %}
+        <p>Date and time not listed</p>
+        {% elif meeting.all_day %}
+        <p>{{ meeting.starts.strftime('%A, %B %-d, %Y') }} - All day</p>
+        {% else %}
+        <p><time datetime="{{ meeting.starts.isoformat() }}">{{ meeting.starts.strftime('%A, %B %-d, %Y - %-I:%M %p %Z') }}</time></p>
+        {% endif %}
+        {% if meeting.missing_from_latest_upstream %}<p class="note">No longer on the city's calendar</p>{% endif %}
+
+        {% if meeting.bills %}
+        <ol>
+            {% for bill in meeting.bills %}
+            <li>{{ bill.role }} bb{{ bill.number }}</li>
+            {% endfor %}
+        </ol>
+        {% else %}
+        <p class="empty">We know of no board bills linked to this meeting.</p>
+        {% endif %}
+
+        {% if meeting.url %}<p><a href="{{ meeting.url }}">City meeting page</a></p>{% endif %}
+
+        <footer>
+            <p>Based on City Info</p>
+            <p>Last Fetched: {{ stamp(meeting.last_fetched) }}</p>
+            <p>Last Updated: {{ stamp(meeting.last_updated) }}</p>
+            <p>First Seen: {{ stamp(meeting.first_seen) }}</p>
+        </footer>
+{% endblock %}

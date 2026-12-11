@@ -39,16 +39,16 @@ def save_meeting(conn: sqlite3.Connection, matchers: Sequence[bodies.Matcher],
                  event: ical.Event) -> Saved:
     """Create the meeting for ``event``, or update it if we have seen it before.
 
-    "Seen before" means an ``external_ids`` row for the city's Event_ID. The
-    topic, its meeting row, the id row and the ``held_by`` links are written in
+    "Seen before" means a meeting with the same ``city_id``. The
+    topic, its meeting row and the ``held_by`` links are written in
     one transaction, so a failure leaves nothing half-made. Only the fields the
     feed supplies are touched; anything else on the topic is left alone. Being
     given an event at all means it is on the calendar, so ``missing_since`` is
     cleared.
     """
     with db.transaction(conn):
-        row = conn.execute('SELECT topic_id FROM external_ids WHERE source = ? AND key = ?',
-                           (ical.SOURCE, event.key)).fetchone()
+        row = conn.execute('SELECT id FROM meetings WHERE city_id = ?',
+                           (event.city_id,)).fetchone()
         topic_id: int
         if row is None:
             created = True
@@ -58,14 +58,13 @@ def save_meeting(conn: sqlite3.Connection, matchers: Sequence[bodies.Matcher],
             assert new_id is not None  # an INSERT always has one
             topic_id = new_id
             conn.execute(
-                'INSERT INTO meetings (id, starts_at, ends_at, location, contact) '
-                'VALUES (?, ?, ?, ?, ?)',
-                (topic_id, event.starts_at, event.ends_at, event.location, event.contact))
-            conn.execute('INSERT INTO external_ids (source, key, topic_id) VALUES (?, ?, ?)',
-                         (ical.SOURCE, event.key, topic_id))
+                'INSERT INTO meetings (id, city_id, starts_at, ends_at, location, contact) '
+                'VALUES (?, ?, ?, ?, ?, ?)',
+                (topic_id, event.city_id, event.starts_at, event.ends_at, event.location,
+                 event.contact))
         else:
             created = False
-            topic_id = row['topic_id']
+            topic_id = row['id']
             conn.execute('UPDATE topics SET title = ?, source_url = ? WHERE id = ?',
                          (event.title, event.url, topic_id))
             conn.execute(
@@ -73,6 +72,10 @@ def save_meeting(conn: sqlite3.Connection, matchers: Sequence[bodies.Matcher],
                 'missing_since = NULL WHERE id = ?',
                 (event.starts_at, event.ends_at, event.location, event.contact, topic_id))
         slugs = bodies.reconcile_held_by(conn, matchers, topic_id, event.title, event.description)
+        conn.execute(
+            "INSERT INTO fetches (topic_id, fetched_at) "
+            "VALUES (?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now')) "
+            'ON CONFLICT (topic_id) DO UPDATE SET fetched_at = excluded.fetched_at', (topic_id,))
     return Saved(topic_id, created, slugs)
 
 
@@ -90,7 +93,7 @@ class MeetingSyncReport:
 def mark_missing(conn: sqlite3.Connection, seen: set[str], now: str) -> int:
     """Set ``missing_since`` on future meetings whose event is not in ``seen``.
 
-    ``seen`` must hold the key of every event in every feed, or meetings that
+    ``seen`` must hold the city ID of every event in every feed, or meetings that
     are still there will be flagged. Only meetings starting after ``now`` are
     considered: the city drops past events from its feeds after a while (about
     60 days, as observed), so a past meeting's absence means nothing. One
@@ -98,15 +101,14 @@ def mark_missing(conn: sqlite3.Connection, seen: set[str], now: str) -> int:
     """
     with db.transaction(conn):
         rows = conn.execute(
-            'SELECT m.id, e.key, t.title FROM meetings m '
-            'JOIN topics t ON t.id = m.id JOIN external_ids e ON e.topic_id = m.id '
-            'WHERE e.source = ? AND m.missing_since IS NULL AND m.starts_at > ?',
-            (ical.SOURCE, now)).fetchall()
-        present = {row['id'] for row in rows if row['key'] in seen}
+            'SELECT m.id, m.city_id, t.title FROM meetings m '
+            'JOIN topics t ON t.id = m.id '
+            'WHERE m.missing_since IS NULL AND m.starts_at > ?', (now,)).fetchall()
+        present = {row['id'] for row in rows if row['city_id'] in seen}
         gone = {row['id']: row for row in rows if row['id'] not in present}
         for row in gone.values():
             conn.execute('UPDATE meetings SET missing_since = ? WHERE id = ?', (now, row['id']))
-            log.info('meeting no longer in any feed: %r (event %s)', row['title'], row['key'])
+            log.info('meeting no longer in any feed: %r (event %s)', row['title'], row['city_id'])
     return len(gone)
 
 
@@ -138,13 +140,13 @@ def sync(conn: sqlite3.Connection, matchers: Sequence[bodies.Matcher],
         result.skipped_events += skipped
         log.info('%d events in %s', len(events), url.rsplit('=', 1)[-1])
         for event in events:
-            if event.key in seen:
+            if event.city_id in seen:
                 continue
-            seen.add(event.key)
+            seen.add(event.city_id)
             try:
                 saved = save_meeting(conn, matchers, event)
             except Exception:
-                log.exception('could not save event %s (%r)', event.key, event.title)
+                log.exception('could not save event %s (%r)', event.city_id, event.title)
                 result.failed_events += 1
                 continue
             if saved.created:

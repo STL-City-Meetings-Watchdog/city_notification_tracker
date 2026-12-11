@@ -41,6 +41,9 @@ CREATE INDEX topics_kind ON topics (kind);
 CREATE TABLE meetings (
     id        INTEGER PRIMARY KEY,
     kind      TEXT NOT NULL DEFAULT 'meeting' CHECK (kind = 'meeting'),
+    -- The city's Event_ID. Every meeting has one: it names the meeting's page,
+    -- and the scraper stores no meeting that lacks it.
+    city_id   TEXT NOT NULL UNIQUE,
     starts_at TEXT,           -- some sources publish a meeting before its time
     ends_at   TEXT,
     location  TEXT,
@@ -99,8 +102,9 @@ CREATE TABLE topic_links (
 CREATE INDEX topic_links_to ON topic_links (to_id, role);
 
 -- One row per (source, key) the world uses for a topic. `source` is a namespace
--- that includes the kind of thing, e.g. 'stlouis-mo.gov:event' (City Event_ID),
--- 'stlouis-mo.gov:bill' (BBId), 'civicclerk:event', 'civicclerk:category'.
+-- that includes the kind of thing, e.g. 'stlouis-mo.gov:bill' (BBId),
+-- 'civicclerk:event', 'civicclerk:category'. (A meeting's city Event_ID is a
+-- column of its own, meetings.city_id.)
 -- A source key identifies at most one topic; a topic may have many keys.
 CREATE TABLE external_ids (
     source   TEXT NOT NULL,

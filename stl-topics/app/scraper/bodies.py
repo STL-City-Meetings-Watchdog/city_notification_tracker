@@ -31,6 +31,8 @@ import sqlite3
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from shared.link_role import LinkRole
+
 log = logging.getLogger(__name__)
 
 Patterns = tuple[re.Pattern[str], ...]
@@ -51,7 +53,7 @@ def load_matchers(conn: sqlite3.Connection) -> list[Matcher]:
     parents = {r['child']: r['parent'] for r in conn.execute(
         "SELECT c.slug AS child, p.slug AS parent FROM topic_links l "
         "JOIN bodies c ON c.id = l.from_id JOIN bodies p ON p.id = l.to_id "
-        "WHERE l.role = 'part_of'")}
+        "WHERE l.role = ?", (LinkRole.PART_OF,))}
     rules: dict[str, dict[str, list[re.Pattern[str]]]] = {}
     for r in conn.execute(
             'SELECT b.slug, m.field, m.pattern FROM body_matchers m '
@@ -116,12 +118,13 @@ def reconcile_held_by(conn: sqlite3.Connection, matchers: Sequence[Matcher], mee
     ids = {m.slug: m.id for m in matchers}
     wanted = {ids[s] for s in slugs}
     have = {row[0] for row in conn.execute(
-        "SELECT to_id FROM topic_links WHERE role = 'held_by' AND from_id = ?", (meeting_id,))}
+        "SELECT to_id FROM topic_links WHERE role = ? AND from_id = ?",
+        (LinkRole.HELD_BY, meeting_id))}
     for body_id in have - wanted:
-        conn.execute("DELETE FROM topic_links WHERE role = 'held_by' AND from_id = ? AND to_id = ?",
-                     (meeting_id, body_id))
+        conn.execute("DELETE FROM topic_links WHERE role = ? AND from_id = ? AND to_id = ?",
+                     (LinkRole.HELD_BY, meeting_id, body_id))
     for body_id in wanted - have:
         conn.execute(
             "INSERT INTO topic_links (from_id, from_kind, to_id, to_kind, role) "
-            "VALUES (?, 'meeting', ?, 'body', 'held_by')", (meeting_id, body_id))
+            "VALUES (?, 'meeting', ?, 'body', ?)", (meeting_id, body_id, LinkRole.HELD_BY))
     return slugs

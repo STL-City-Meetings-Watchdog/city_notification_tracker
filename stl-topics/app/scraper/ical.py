@@ -35,17 +35,14 @@ import urllib.parse
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from typing import NamedTuple
-from zoneinfo import ZoneInfo
 
 from icalendar import Calendar
 from icalendar.cal import Component
 
 from shared import http
+from shared.city_time import CITY_TZ
 
 log = logging.getLogger(__name__)
-
-# external_ids namespace for the city's Event_ID.
-SOURCE = 'stlouis-mo.gov:event'
 
 FEED_URL = 'https://www.stlouis-mo.gov/customcf/endpoints/events/iCalGen.cfm?eventType={}'
 EVENT_TYPES = [
@@ -55,12 +52,10 @@ EVENT_TYPES = [
     'Aldermanic Special Committee Meeting',
 ]
 
-CITY_TZ = ZoneInfo('America/Chicago')
-
 
 @dataclass(frozen=True)
 class Event:
-    key: str                   # the city's Event_ID; with SOURCE, identifies the meeting
+    city_id: str               # the city's Event_ID
     title: str
     description: str           # used to recognise the body; long, mostly boilerplate
     location: str | None
@@ -107,21 +102,34 @@ def parse_feed(data: bytes) -> Feed:
 
 
 def parse_event(vevent: Component) -> Event | None:
-    """One VEVENT as an ``Event``; None if it has no title or no usable identifier."""
-    uid = str(vevent.get('uid') or '').strip()
+    """One VEVENT as an ``Event``; None if it has no title or no Event_ID.
+
+    The Event_ID is in the URL. Without it we cannot name the meeting's page or
+    know the meeting again, so the event is not used (the caller counts it as
+    skipped, which also holds back the search for missing meetings).
+    """
     url = str(vevent.get('url') or '').strip() or None
     title = str(vevent.get('summary') or '').strip()
-    key = _event_id(url) or uid
-    if not title or not key:
-        log.warning('skipping event with no %s: uid=%r url=%r',
-                    'title' if not title else 'identifier', uid, url)
+    city_id = _event_id(url)
+    uid = str(vevent.get('uid') or '').strip()
+    if not title:
+        log.warning('skipping event with no title: uid=%r url=%r', uid, url)
         return None
+    if city_id is None:
+        log.error('skipping %r: no Event_ID in its URL %r (uid %r). It is not stored, and '
+                  'missing meetings are not looked for while it stays in the feed',
+                  title, url, uid)
+        return None
+    # The feed's UID has always been 'STL-' and the Event_ID. We do not use it,
+    # but if that stops being true something has changed that we should hear of.
+    if uid != f'STL-{city_id}':
+        log.warning('event %s (%r): its UID %r does not match its Event_ID', city_id, title, uid)
     # icalendar drops a property it cannot read instead of raising. Keep the
     # event (the schema allows a meeting with no time) but say what was lost.
     for prop, problem in vevent.errors:
-        log.warning('event %s (%r): unreadable %s: %s', key, title, prop, problem)
+        log.warning('event %s (%r): unreadable %s: %s', city_id, title, prop, problem)
     return Event(
-        key=key,
+        city_id=city_id,
         title=title,
         description=str(vevent.get('description') or '').strip(),
         location=str(vevent.get('location') or '').strip() or None,

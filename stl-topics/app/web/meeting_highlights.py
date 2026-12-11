@@ -19,16 +19,16 @@
 import sqlite3
 from datetime import date, datetime, time, timedelta, timezone
 from typing import NamedTuple
-from zoneinfo import ZoneInfo
 
-CITY_TZ = ZoneInfo('America/Chicago')
+from shared.city_time import CITY_TZ, is_date_only, local
 
 
 class Listing(NamedTuple):
     title: str
     starts: datetime           # city-local
     all_day: bool              # the feed gave a date only
-    missing: bool              # no longer on the city's calendar
+    missing_from_latest_upstream: bool  # no longer on the city's calendar
+    city_id: str               # the city's Event_ID, which names the meeting's page
 
 
 def is_weekend(day: date) -> bool:
@@ -61,15 +61,14 @@ def _utc_text(day: date) -> str:
 def on_day(conn: sqlite3.Connection, day: date) -> list[Listing]:
     """The meetings that start on ``day`` in St. Louis, earliest first."""
     rows = conn.execute(
-        'SELECT t.title, m.starts_at, m.missing_since '
+        'SELECT t.title, m.starts_at, m.missing_since, m.city_id '
         'FROM meetings m JOIN topics t ON t.id = m.id '
         'WHERE m.starts_at >= ? AND m.starts_at < ? '
         'ORDER BY m.starts_at, t.title COLLATE NOCASE, t.id',
         (_utc_text(day), _utc_text(day + timedelta(days=1))))
     listings = []
     for row in rows:
-        starts = datetime.fromisoformat(row['starts_at']).astimezone(CITY_TZ)
-        # The scraper stores a date with no time as local midnight.
-        listings.append(Listing(row['title'], starts, starts.time() == time(),
-                                row['missing_since'] is not None))
+        starts = local(row['starts_at'])
+        listings.append(Listing(row['title'], starts, is_date_only(starts),
+                                row['missing_since'] is not None, row['city_id']))
     return listings

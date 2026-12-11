@@ -105,7 +105,7 @@ class RecordingTests(DBTestCase):
 # the table's history triggers, and these tests fail until it has.
 CHANGEABLE = {
     'topics': ['title', 'summary', 'source_url', 'first_seen'],
-    'meetings': ['starts_at', 'ends_at', 'location', 'contact', 'missing_since'],
+    'meetings': ['city_id', 'starts_at', 'ends_at', 'location', 'contact', 'missing_since'],
     'bills': ['number', 'session', 'sponsors', 'introduced_on', 'status'],
     'bodies': ['slug'],
     'topic_links': ['to_id', 'ordinal'],
@@ -153,7 +153,7 @@ class ColumnCoverageTests(DBTestCase):
         new_values = {
             'title': 'Renamed', 'summary': 'A summary', 'source_url': 'https://example.com/x',
             'first_seen': '2020-01-01T00:00:00Z',
-            'starts_at': '2026-11-01T18:30:00Z', 'ends_at': '2026-11-01T20:00:00Z',
+            'city_id': '77', 'starts_at': '2026-11-01T18:30:00Z', 'ends_at': '2026-11-01T20:00:00Z',
             'location': 'Room 99', 'contact': 'b@example.com', 'missing_since': '2026-10-01T00:00:00Z',
             'number': '12', 'session': '2027-2028', 'sponsors': 'John Roe',
             'introduced_on': '2026-06-01', 'status': 'Passed',
@@ -176,6 +176,7 @@ UNTRACKED = {
     'history': 'it is the record itself',
     'body_matchers': 'owned by body_db_seeds.yaml, which git already versions',
     'external_ids': 'a lookup from the source\'s key to a topic, with no state of its own',
+    'fetches': 'changes on every scraper pass, and says nothing new about the topic',
 }
 MACHINERY = ('sqlite_', '_yoyo', 'yoyo_')   # SQLite's and the migrator's own tables
 

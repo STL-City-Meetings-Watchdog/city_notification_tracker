@@ -2,7 +2,7 @@ import logging
 import unittest
 from datetime import date, datetime, timezone
 
-from scraper import bills, bodies, ical, links
+from scraper import bills, bodies, links
 from tests.bill_fixtures import event_page
 from tests.test_schema import DBTestCase, add_topic, count, link
 
@@ -60,8 +60,7 @@ class LinkCase(DBTestCase):
         self.matchers = bodies.load_matchers(self.conn)
 
     def meeting(self, starts_at, key, body=None):
-        m = add_topic(self.conn, 'meeting', 'Budget', starts_at=starts_at)
-        self.conn.execute('INSERT INTO external_ids VALUES (?, ?, ?)', (ical.SOURCE, key, m))
+        m = add_topic(self.conn, 'meeting', 'Budget', starts_at=starts_at, city_id=key)
         link(self.conn, m, 'meeting', body or self.budget, 'body', 'held_by')
         return m
 

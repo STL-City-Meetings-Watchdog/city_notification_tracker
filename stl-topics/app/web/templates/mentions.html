@@ -1,0 +1,4 @@
+{# Every page that names a meeting does it with this, rather than linking itself. #}
+{% macro meeting_mention(meeting) -%}
+<a href="{{ url_for('meeting', city_id=meeting.city_id) }}">{{ meeting.title }}</a>
+{%- endmacro %}

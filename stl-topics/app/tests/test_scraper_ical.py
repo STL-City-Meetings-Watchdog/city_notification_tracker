@@ -16,7 +16,7 @@ class ParseTests(unittest.TestCase):
     def test_reads_every_field(self):
         e = parse_one()
         self.assertEqual(e, ical.Event(
-            key='55583',
+            city_id='55583',
             title='Public Infrastructure and Utilities Committee',
             description='Agenda to follow.',
             location='Kennedy Room 208',
@@ -48,16 +48,32 @@ class ParseTests(unittest.TestCase):
         self.assertEqual(e.contact, 'someone@example.com')
 
     def test_the_key_is_the_event_id_from_the_url(self):
-        self.assertEqual(parse_one(event_id='1234').key, '1234')
+        self.assertEqual(parse_one(event_id='1234').city_id, '1234')
 
-    def test_falls_back_to_the_uid_when_there_is_no_url(self):
-        e = parse_one(event_id='1234', url=False)
-        self.assertEqual((e.key, e.url), ('STL-1234', None))
+    def test_an_event_with_no_event_id_in_its_url_is_skipped_with_an_error(self):
+        for url in (False, True):
+            with self.subTest(url=url), self.assertLogs('scraper.ical', 'ERROR') as logs:
+                feed_with = vevent(url=url)
+                if url:
+                    feed_with = feed_with.replace('Event_ID=55583', 'Other=55583')
+                parsed = ical.parse_feed(feed(feed_with))
+                self.assertEqual((parsed.events, parsed.skipped), ([], 1))
+            self.assertIn('not stored', logs.output[0])
 
-    def test_an_event_with_no_title_or_no_identifier_is_skipped(self):
+    def test_a_uid_that_does_not_match_the_event_id_is_warned_about_but_not_used(self):
+        mismatched = vevent().replace('UID:STL-55583', 'UID:STL-99')
+        with self.assertLogs('scraper.ical', 'WARNING') as logs:
+            (e,) = ical.parse_feed(feed(mismatched)).events
+        self.assertEqual(e.city_id, '55583')
+        self.assertIn("'STL-99' does not match", logs.output[0])
+
+    def test_a_matching_uid_says_nothing(self):
+        with self.assertNoLogs('scraper.ical', 'WARNING'):
+            parse_one()
+
+    def test_an_event_with_no_title_is_skipped(self):
         with self.assertLogs('scraper.ical', 'WARNING'):
             self.assertIsNone(parse_one(summary=None))
-            self.assertIsNone(parse_one(url=False, uid=False))
 
     def test_unusable_events_are_counted(self):
         with self.assertLogs('scraper.ical', 'WARNING'):
@@ -91,7 +107,7 @@ class ParseTests(unittest.TestCase):
         with mock.patch.object(ical, 'parse_event', flaky), \
                 self.assertLogs('scraper.ical', 'ERROR') as logs:
             events, skipped = ical.parse_feed(data)
-        self.assertEqual(([e.key for e in events], skipped), (['1', '3'], 1))
+        self.assertEqual(([e.city_id for e in events], skipped), (['1', '3'], 1))
         self.assertIn('STL-2', logs.output[0])
 
 

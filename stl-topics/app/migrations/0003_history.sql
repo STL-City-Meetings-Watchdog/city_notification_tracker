@@ -98,6 +98,7 @@ BEGIN
         json_object(
             'id', NEW.id,
             'kind', NEW.kind,
+            'city_id', NEW.city_id,
             'starts_at', NEW.starts_at,
             'ends_at', NEW.ends_at,
             'location', NEW.location,
@@ -107,6 +108,7 @@ END;
 CREATE TRIGGER history_meetings_update AFTER UPDATE ON meetings
 WHEN OLD.id IS NOT NEW.id
        OR OLD.kind IS NOT NEW.kind
+       OR OLD.city_id IS NOT NEW.city_id
        OR OLD.starts_at IS NOT NEW.starts_at
        OR OLD.ends_at IS NOT NEW.ends_at
        OR OLD.location IS NOT NEW.location
@@ -117,6 +119,7 @@ BEGIN
         json_object(
             'id', NEW.id,
             'kind', NEW.kind,
+            'city_id', NEW.city_id,
             'starts_at', NEW.starts_at,
             'ends_at', NEW.ends_at,
             'location', NEW.location,
@@ -130,6 +133,7 @@ BEGIN
         json_object(
             'id', OLD.id,
             'kind', OLD.kind,
+            'city_id', OLD.city_id,
             'starts_at', OLD.starts_at,
             'ends_at', OLD.ends_at,
             'location', OLD.location,

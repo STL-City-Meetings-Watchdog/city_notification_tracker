@@ -1,3 +1,4 @@
+import re
 import sqlite3
 import tempfile
 import unittest
@@ -5,6 +6,7 @@ from pathlib import Path
 
 import migrator
 from shared import db
+from shared.link_role import LinkRole
 
 MIGRATIONS_DIR = db.MIGRATIONS_DIR
 
@@ -28,6 +30,8 @@ def add_topic(conn, kind, title="t", **ext):
             "INSERT INTO topics (kind, title) VALUES (?, ?)", (kind, title)
         ).lastrowid
         table = {"meeting": "meetings", "bill": "bills", "body": "bodies"}[kind]
+        if kind == "meeting":
+            ext.setdefault("city_id", f"9{tid}")  # required; any value will do
         cols = ["id"] + list(ext.keys())
         conn.execute(
             f'INSERT INTO {table} ({", ".join(cols)}) '
@@ -154,12 +158,12 @@ class ClassTableInheritance(DBTestCase):
 
     def test_extension_row_needs_a_topic(self):
         with self.assertRaises(sqlite3.IntegrityError):
-            self.conn.execute("INSERT INTO meetings (id) VALUES (12345)")
+            self.conn.execute("INSERT INTO meetings (id, city_id) VALUES (12345, '1')")
 
     def test_extension_row_must_match_the_topics_kind(self):
         bill = add_topic(self.conn, "bill", "BB1")
         with self.assertRaises(sqlite3.IntegrityError):
-            self.conn.execute("INSERT INTO meetings (id) VALUES (?)", (bill,))
+            self.conn.execute("INSERT INTO meetings (id, city_id) VALUES (?, '1')", (bill,))
         with self.assertRaises(sqlite3.IntegrityError):
             self.conn.execute("INSERT INTO bodies (id) VALUES (?)", (bill,))
 
@@ -185,7 +189,17 @@ class ClassTableInheritance(DBTestCase):
     def test_one_extension_row_per_topic(self):
         meeting = add_topic(self.conn, "meeting", "m")
         with self.assertRaises(sqlite3.IntegrityError):
-            self.conn.execute("INSERT INTO meetings (id) VALUES (?)", (meeting,))
+            self.conn.execute("INSERT INTO meetings (id, city_id) VALUES (?, '1')", (meeting,))
+
+    def test_a_meeting_needs_a_city_id_and_it_is_unique(self):
+        tid = self.conn.execute("INSERT INTO topics (kind, title) VALUES ('meeting', 'x')").lastrowid
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.conn.execute("INSERT INTO meetings (id) VALUES (?)", (tid,))
+        add_topic(self.conn, "meeting", "a", city_id="55")
+        second = self.conn.execute("INSERT INTO topics (kind, title) VALUES ('meeting', 'b')").lastrowid
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.conn.execute("INSERT INTO meetings (id, city_id) VALUES (?, '55')", (second,))
+        self.assertEqual(count(self.conn, "meetings"), 1)
 
     def test_deleting_a_topic_deletes_its_extension_row(self):
         meeting = add_topic(self.conn, "meeting", "m")
@@ -271,6 +285,13 @@ class TopicLinks(DBTestCase):
         self.assertEqual(count(self.conn, "bodies"), 1)
 
 
+class LinkRoles(DBTestCase):
+    def test_the_enum_lists_exactly_the_roles_the_schema_allows(self):
+        sql = self.fresh_db().execute(
+            "SELECT sql FROM sqlite_master WHERE name = 'topic_links'").fetchone()[0]
+        self.assertEqual(set(re.findall(r"role = '(\w+)'", sql)), {role.value for role in LinkRole})
+
+
 class ExternalIds(DBTestCase):
     def setUp(self):
         self.conn = self.fresh_db()
@@ -278,11 +299,11 @@ class ExternalIds(DBTestCase):
     def test_lookup_by_source_key(self):
         t = add_topic(self.conn, "meeting", "m")
         self.conn.execute(
-            "INSERT INTO external_ids VALUES ('stlouis-mo.gov:event', '55773', ?)", (t,)
+            "INSERT INTO external_ids VALUES ('stlouis-mo.gov:bill', '55773', ?)", (t,)
         )
         found = self.conn.execute(
             "SELECT topic_id FROM external_ids WHERE source = ? AND key = ?",
-            ("stlouis-mo.gov:event", "55773"),
+            ("stlouis-mo.gov:bill", "55773"),
         ).fetchone()[0]
         self.assertEqual(found, t)
 
@@ -300,7 +321,7 @@ class ExternalIds(DBTestCase):
     def test_same_key_in_different_sources_is_fine_and_topic_may_have_many(self):
         t = add_topic(self.conn, "meeting", "m")
         self.conn.execute(
-            "INSERT INTO external_ids VALUES ('stlouis-mo.gov:event', '4060', ?)", (t,)
+            "INSERT INTO external_ids VALUES ('stlouis-mo.gov:bill', '4060', ?)", (t,)
         )
         self.conn.execute(
             "INSERT INTO external_ids VALUES ('civicclerk:event', '4060', ?)", (t,)

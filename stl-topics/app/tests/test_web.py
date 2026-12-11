@@ -24,6 +24,7 @@ from unittest import mock
 
 from migrator import migrate
 from shared import db
+from tests.test_schema import add_topic, link
 from web import create_app
 
 # 8 PM on Tuesday, December 8 in St. Louis; already December 9 in UTC.
@@ -43,7 +44,7 @@ EXPECTED_DAYS = {
 }
 
 
-class SplashPageTests(unittest.TestCase):
+class WebTestCase(unittest.TestCase):
     def setUp(self):
         data_dir = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, data_dir)
@@ -55,18 +56,16 @@ class SplashPageTests(unittest.TestCase):
         with mock.patch.dict(os.environ, {'DATA_DIR': data_dir}):
             self.client = create_app(clock=lambda: self.now).test_client()
 
-    def add(self, title, starts_at, missing_since=None):
-        topic_id = self.conn.execute(
-            "INSERT INTO topics (kind, title) VALUES ('meeting', ?)", (title,)).lastrowid
-        self.conn.execute(
-            'INSERT INTO meetings (id, starts_at, missing_since) VALUES (?, ?, ?)',
-            (topic_id, starts_at, missing_since))
+    def add(self, title, starts_at, **columns):
+        return add_topic(self.conn, 'meeting', title, starts_at=starts_at, **columns)
 
-    def page(self):
-        response = self.client.get('/')
+    def page(self, path='/'):
+        response = self.client.get(path)
         self.assertEqual(response.status_code, 200)
         return response.get_data(as_text=True)
 
+
+class SplashPageTests(WebTestCase):
     def sections(self):
         """The text of each day's section, in page order."""
         return self.page().split('<section>')[1:]
@@ -142,9 +141,98 @@ class SplashPageTests(unittest.TestCase):
         self.assertIn('We know of no meetings', today)
         self.assertIn('We know of no meetings', tomorrow)
 
+    def test_a_title_links_to_the_meetings_page(self):
+        self.add('Linked', '2026-12-08T15:00:00Z', city_id='55872')
+        self.assertIn('<a href="/meetings/55872">Linked</a>', self.page())
+
     def test_titles_are_escaped(self):
         self.add('<script>alert(1)</script>', '2026-12-08T15:00:00Z')
         self.assertNotIn('<script>', self.page())
+
+
+class MeetingPageTests(WebTestCase):
+    def meeting(self, city_id='55872', starts_at='2026-12-10T17:00:00Z', **columns):
+        return self.add('Legislation and Rules Meeting', starts_at, city_id=city_id, **columns)
+
+    def bill(self, topic_id, number, role, ordinal=None):
+        bill_id = add_topic(self.conn, 'bill', f'Board Bill {number}',
+                            number=number, session='2026-2027')
+        link(self.conn, topic_id, 'meeting', bill_id, 'bill', role, ordinal=ordinal)
+
+    def show(self):
+        return self.page('/meetings/55872')
+
+    def test_name_date_and_time_with_the_zone_of_that_day(self):
+        self.meeting()
+        self.meeting(city_id='2', starts_at='2026-07-09T16:00:00Z')
+        page = self.show()
+        self.assertIn('StL Topics', page)
+        self.assertIn('<h2>Legislation and Rules Meeting</h2>', page)
+        self.assertIn('Thursday, December 10, 2026 - 11:00 AM CST', page)
+        self.assertIn('Thursday, July 9, 2026 - 11:00 AM CDT', self.page('/meetings/2'))
+
+    def test_a_meeting_with_a_date_only_or_no_time(self):
+        self.meeting(starts_at='2026-12-10T06:00:00Z')
+        self.meeting(city_id='2', starts_at=None)
+        self.assertIn('Thursday, December 10, 2026 - All day', self.show())
+        self.assertIn('Date and time not listed', self.page('/meetings/2'))
+
+    def test_bills_are_listed_by_role_then_agenda_position(self):
+        m = self.meeting()
+        self.bill(m, '107', 'hears', 2)
+        self.bill(m, '12', 'hears')          # from a bill's timeline: no position
+        self.bill(m, '110', 'hears', 1)
+        self.bill(m, '105', 'engrosses', 1)
+        listed = re.findall(r'<li>(.*?)</li>', self.show())
+        self.assertEqual(listed, ['engrosses bb105', 'hears bb110', 'hears bb107', 'hears bb12'])
+
+    def test_no_bill_links_does_not_claim_there_are_no_bills(self):
+        self.meeting()
+        self.assertIn('We know of no board bills linked to this meeting', self.show())
+
+    def test_only_web_addresses_are_linked(self):
+        m = self.meeting()
+        for url, linked in (('https://www.stlouis-mo.gov/events/x', True),
+                            ('javascript:alert(1)', False), ('http://[', False)):
+            with self.subTest(url=url):
+                self.conn.execute('UPDATE topics SET source_url = ? WHERE id = ?', (url, m))
+                self.assertEqual('City meeting page' in self.show(), linked)
+
+    def test_a_missing_meeting_says_so(self):
+        self.meeting(missing_since='2026-12-07T00:00:00Z')
+        self.assertIn('No longer on the city', self.show())
+
+    def test_fetched_updated_and_first_seen(self):
+        m = self.meeting()
+        self.conn.execute("UPDATE topics SET first_seen = '2026-07-01T17:00:00Z' WHERE id = ?", (m,))
+        # Backdate the history so far, then make one change to what the page shows.
+        self.conn.execute("UPDATE history SET changed_at = '2026-07-01T17:00:00Z'")
+        self.conn.execute("UPDATE meetings SET starts_at = '2026-12-10T18:00:00Z' WHERE id = ?", (m,))
+        self.conn.execute("UPDATE history SET changed_at = '2026-12-02T15:30:00Z' "
+                          'WHERE id = (SELECT MAX(id) FROM history)')
+        # Our own matching of the meeting to a body is not city news.
+        body = add_topic(self.conn, 'body', 'Legislation', slug='legislation')
+        link(self.conn, m, 'meeting', body, 'body', 'held_by')
+        page = self.show()
+        self.assertIn('Last Fetched: Not recorded', page)
+        self.assertIn('Last Updated: <time datetime="2026-12-02T09:30:00-06:00">'
+                      'December 2, 2026 - 9:30 AM CST</time>', page)
+        self.assertIn('July 1, 2026 - 12:00 PM CDT', page)
+
+        self.conn.execute("INSERT INTO fetches VALUES (?, '2026-12-09T14:05:00Z')", (m,))
+        self.assertIn('December 9, 2026 - 8:05 AM CST', self.show())
+
+    def test_a_new_bill_link_is_an_update(self):
+        m = self.meeting()
+        self.conn.execute("UPDATE history SET changed_at = '2026-07-01T17:00:00Z'")
+        self.bill(m, '105', 'hears', 1)
+        self.assertNotIn('Last Updated: <time datetime="2026-07-01', self.show())
+
+    def test_an_unknown_meeting_is_not_found(self):
+        self.meeting(city_id='1')
+        response = self.client.get('/meetings/55872')
+        self.assertEqual(response.status_code, 404)
+        self.assertIn('StL Topics', response.get_data(as_text=True))
 
 
 if __name__ == '__main__':

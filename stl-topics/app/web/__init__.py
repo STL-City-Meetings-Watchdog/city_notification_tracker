@@ -17,10 +17,11 @@
 from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 
-from flask import Flask, render_template
+from flask import Flask, abort, render_template
 
 from shared import config, db
-from web import meeting_highlights
+from shared.city_time import CITY_TZ
+from web import meeting_highlights, meetings
 
 
 def create_app(clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc)):
@@ -34,7 +35,7 @@ def create_app(clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc
 
     @app.route('/')
     def index():
-        today = clock().astimezone(meeting_highlights.CITY_TZ).date()
+        today = clock().astimezone(CITY_TZ).date()
         labels = {today: 'Today', today + timedelta(days=1): 'Tomorrow'}
         days = []
         conn = db.connect(db_path)
@@ -47,6 +48,21 @@ def create_app(clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc
         finally:
             conn.close()
         return render_template('index.html', days=days)
+
+    @app.route('/meetings/<city_id>')
+    def meeting(city_id):
+        conn = db.connect(db_path)
+        try:
+            found = meetings.find(conn, city_id)
+        finally:
+            conn.close()
+        if found is None:
+            abort(404)
+        return render_template('meeting.html', meeting=found)
+
+    @app.errorhandler(404)
+    def not_found(error):
+        return render_template('not_found.html'), 404
 
     @app.route('/healthz')
     def healthz():
