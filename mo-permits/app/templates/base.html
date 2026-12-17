@@ -4,6 +4,14 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>{% block title %}MO DNR Air Quality Permits{% endblock %}</title>
+  {# Link previews (Facebook, Nextdoor, iMessage, Slack, X...). Pages can
+     override the description block. #}
+  <meta name="description" content="{% block description %}Search every Missouri DNR air quality permit, issued and pending, and get free email alerts when new ones appear in your county.{% endblock %}">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="MO DNR Air Permits">
+  <meta property="og:title" content="{{ self.title()|trim }}">
+  <meta property="og:description" content="{{ self.description()|trim }}">
+  <meta name="twitter:card" content="summary">
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
     :root {
@@ -29,12 +37,19 @@
     nav { background: var(--navy); color: #fff; padding: 0 24px; display: flex;
           align-items: center; justify-content: space-between; height: 56px;
           box-shadow: 0 2px 6px rgba(0,0,0,.3); position: sticky; top: 0; z-index: 100; }
-    .nav-brand { font-size: 1.1rem; font-weight: 700; letter-spacing: .3px; color: #fff; }
+    .nav-brand { font-size: 1.1rem; font-weight: 700; letter-spacing: .3px; color: #fff; white-space: nowrap; }
     .nav-brand span { color: var(--light); }
     .nav-links { display: flex; gap: 20px; list-style: none; }
     .nav-links a { color: #cce4f6; font-size: .9rem; transition: color .15s; }
     .nav-links a:hover { color: #fff; text-decoration: none; }
     .nav-links a.active { color: #fff; font-weight: 600; border-bottom: 2px solid var(--light); padding-bottom: 2px; }
+    /* Phones: brand on its own row, links spread across the row below,
+       so every link (Subscribe especially) stays on screen. */
+    @media (max-width: 640px) {
+      nav { flex-wrap: wrap; height: auto; padding: 8px 16px 10px; row-gap: 6px; }
+      .nav-links { width: 100%; justify-content: space-between; gap: 8px; }
+      .nav-links a { font-size: .95rem; }
+    }
 
     /* Layout */
     .container { max-width: 1100px; margin: 0 auto; padding: 28px 20px; }
